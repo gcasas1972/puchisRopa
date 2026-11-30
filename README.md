@@ -27,8 +27,9 @@ Usá una URL de conexión de Neon con permisos de esquema (no una credencial de 
 
 ## Catálogo y pedidos
 
-- Cada producto tiene nombre, descripción, categoría, precio en pesos argentinos, foto y variantes de talle con cantidades separadas.
+- Cada producto tiene nombre, descripción, categoría, precio en pesos argentinos, hasta 10 fotos y variantes de talle con cantidades separadas.
 - Las fotos se validan y suben a Vercel Blob; no se guardan en el disco efímero del despliegue.
+- El panel permite agregar y quitar fotos de cada producto; la primera foto se muestra inicialmente en la tienda.
 - Al enviar el formulario, el pedido queda **pendiente de confirmación**, se calcula con los precios vigentes en la base y se reserva el stock dentro de una transacción.
 - Desde el panel se puede confirmar o cancelar un pedido pendiente; cancelar devuelve las unidades al stock. Un pedido confirmado puede marcarse como enviado o cancelarse.
 - La acción «Archivar» oculta un producto y sus talles sin borrar el historial de pedidos.

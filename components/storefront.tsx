@@ -16,6 +16,7 @@ export function Storefront({ products }: { products: CatalogProduct[] }) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("Todos");
   const [selectedSizes, setSelectedSizes] = useState<Record<string, string>>({});
+  const [selectedPhotos, setSelectedPhotos] = useState<Record<string, number>>({});
   const [cart, setCart] = useState<CartLine[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
   const [customer, setCustomer] = useState(emptyCustomer);
@@ -200,11 +201,29 @@ export function Storefront({ products }: { products: CatalogProduct[] }) {
                 const sizes = product.variants.filter((variant) => variant.stock > 0);
                 const selected = selectedSizes[product.id] ?? sizes[0]?.id;
                 const selectedVariant = sizes.find((variant) => variant.id === selected);
+                const imageIndex = selectedPhotos[product.id] ?? 0;
+                const imageUrls = product.imageUrls?.length ? product.imageUrls : [product.imageUrl];
                 return (
                   <article className="product-card" key={product.id}>
                     <div className="product-card__visual">
                       {product.isActive && <span className="product-tag">{sizes.length ? "Hecho con amor" : "Agotado"}</span>}
-                      <img src={product.imageUrl} alt={product.name} loading="lazy" />
+                      <img className="product-card__image" src={imageUrls[imageIndex] ?? product.imageUrl} alt={product.name} loading="lazy" />
+                      {imageUrls.length > 1 && (
+                        <div className="product-card__thumbnails" aria-label={`Fotos de ${product.name}`}>
+                          {imageUrls.map((imageUrl, index) => (
+                            <button
+                              className={index === imageIndex ? "is-selected" : ""}
+                              type="button"
+                              key={`${imageUrl}-${index}`}
+                              aria-label={`Ver foto ${index + 1} de ${imageUrls.length} de ${product.name}`}
+                              aria-pressed={index === imageIndex}
+                              onClick={() => setSelectedPhotos((current) => ({ ...current, [product.id]: index }))}
+                            >
+                              <img src={imageUrl} alt="" loading="lazy" />
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                     <div className="product-card__info">
                       <span className="product-card__category">{product.category}</span>

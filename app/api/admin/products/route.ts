@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { getAdminCatalog } from "@/lib/catalog";
 import { requireAdmin, validationError } from "@/lib/api";
 import { getDatabase } from "@/lib/db";
-import { products, variants } from "@/lib/db/schema";
+import { productImages, products, variants } from "@/lib/db/schema";
 import { productInputSchema } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
@@ -38,6 +38,7 @@ export async function POST(request: Request) {
 
   try {
     const input = parsed.data;
+    const imageUrls = input.imageUrls ?? (input.imageUrl ? [input.imageUrl] : []);
     const id = randomUUID();
     const db = getDatabase();
     await db.transaction(async (tx) => {
@@ -47,9 +48,17 @@ export async function POST(request: Request) {
         description: input.description,
         category: input.category,
         price: input.price,
-        imageUrl: input.imageUrl,
+        imageUrl: imageUrls[0],
         isActive: input.isActive,
       });
+      await tx.insert(productImages).values(
+        imageUrls.map((imageUrl, position) => ({
+          id: randomUUID(),
+          productId: id,
+          imageUrl,
+          position,
+        })),
+      );
       await tx.insert(variants).values(
         input.variants.map((variant) => ({
           id: randomUUID(),

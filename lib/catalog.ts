@@ -1,6 +1,6 @@
 import { asc, eq } from "drizzle-orm";
 import { getDatabase } from "@/lib/db";
-import { products, variants } from "@/lib/db/schema";
+import { productImages, products, variants } from "@/lib/db/schema";
 
 async function loadCatalog(includeInactive: boolean) {
   const db = getDatabase();
@@ -15,9 +15,22 @@ async function loadCatalog(includeInactive: boolean) {
     .select()
     .from(variants)
     .where(includeInactive ? undefined : eq(variants.isActive, true));
+  const imageRows = await db
+    .select()
+    .from(productImages)
+    .orderBy(asc(productImages.position));
 
   return productRows.map((product) => ({
     ...product,
+    imageUrls: imageRows
+      .filter((image) => image.productId === product.id)
+      .map((image) => image.imageUrl)
+      .filter((imageUrl, index, imageUrls) => imageUrls.indexOf(imageUrl) === index)
+      .concat(
+        imageRows.some((image) => image.productId === product.id)
+          ? []
+          : [product.imageUrl],
+      ),
     variants: variantRows
       .filter((variant) => variant.productId === product.id && (includeInactive || variant.isActive))
       .map(({ id, size, stock, isActive }) => ({ id, size, stock, isActive })),

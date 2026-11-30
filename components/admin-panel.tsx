@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { upload } from "@vercel/blob/client";
 import { ChangeEvent, FormEvent, useEffect, useState } from "react";
 import type { CatalogProduct, OrderView } from "@/lib/types";
 
@@ -10,7 +11,7 @@ type ProductForm = {
   description: string;
   category: string;
   price: string;
-  imageUrl: string;
+  imageUrls: string[];
   isActive: boolean;
   variants: VariantInput[];
 };
@@ -20,7 +21,7 @@ const blankProduct: ProductForm = {
   description: "",
   category: "",
   price: "",
-  imageUrl: "",
+  imageUrls: [],
   isActive: true,
   variants: [{ size: "", stock: "0" }],
 };
@@ -39,13 +40,25 @@ async function responseError(response: Response) {
   return result;
 }
 
+async function hasExpectedSignature(file: File) {
+  const bytes = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+  if (file.type === "image/jpeg") return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  if (file.type === "image/png") return bytes.subarray(0, 8).join(",") === "137,80,78,71,13,10,26,10";
+  if (file.type === "image/webp") {
+    return bytes.length >= 12
+      && String.fromCharCode(...bytes.subarray(0, 4)) === "RIFF"
+      && String.fromCharCode(...bytes.subarray(8, 12)) === "WEBP";
+  }
+  return false;
+}
+
 function productToForm(product: CatalogProduct): ProductForm {
   return {
     name: product.name,
     description: product.description,
     category: product.category,
     price: String(product.price),
-    imageUrl: product.imageUrl,
+    imageUrls: product.imageUrls?.length ? product.imageUrls : [product.imageUrl],
     isActive: product.isActive,
     variants: product.variants.map(({ size, stock }) => ({ size, stock: String(stock) })),
   };
@@ -61,33 +74,28 @@ export function AdminPanel({ initialProducts, initialOrders, email }: {
   const [activeTab, setActiveTab] = useState<"products" | "orders">("products");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<ProductForm>(blankProduct);
-  const [photo, setPhoto] = useState<File | null>(null);
-  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+  const [photos, setPhotos] = useState<File[]>([]);
+  const [photoPreviews, setPhotoPreviews] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (!photo) {
-      setPhotoPreview(null);
-      return;
-    }
-
-    const previewUrl = URL.createObjectURL(photo);
-    setPhotoPreview(previewUrl);
-    return () => URL.revokeObjectURL(previewUrl);
-  }, [photo]);
+    const previewUrls = photos.map((photo) => URL.createObjectURL(photo));
+    setPhotoPreviews(previewUrls);
+    return () => previewUrls.forEach((previewUrl) => URL.revokeObjectURL(previewUrl));
+  }, [photos]);
 
   function resetForm() {
     setEditingId(null);
     setForm(blankProduct);
-    setPhoto(null);
+    setPhotos([]);
   }
 
   function editProduct(product: CatalogProduct) {
     setEditingId(product.id);
     setForm(productToForm(product));
-    setPhoto(null);
+    setPhotos([]);
     setError("");
     setNotice("");
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -103,22 +111,23 @@ export function AdminPanel({ initialProducts, initialOrders, email }: {
   }
 
   function selectPhoto(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0] ?? null;
+    const selectedFiles = Array.from(event.target.files ?? []);
+    event.target.value = "";
     setError("");
     setNotice("");
-    if (file && !["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
-      setPhoto(null);
+    if (selectedFiles.some((file) => !["image/jpeg", "image/png", "image/webp"].includes(file.type))) {
       setError("Usá una imagen JPG, PNG o WebP.");
-      event.target.value = "";
       return;
     }
-    if (file && (file.size === 0 || file.size > 5 * 1024 * 1024)) {
-      setPhoto(null);
+    if (selectedFiles.some((file) => file.size === 0 || file.size > 5 * 1024 * 1024)) {
       setError("La imagen debe pesar menos de 5 MB.");
-      event.target.value = "";
       return;
     }
-    setPhoto(file);
+    if (form.imageUrls.length + photos.length + selectedFiles.length > 10) {
+      setError("Podés cargar hasta 10 fotos por producto.");
+      return;
+    }
+    setPhotos((current) => [...current, ...selectedFiles]);
   }
 
   async function submitProduct(event: FormEvent<HTMLFormElement>) {
@@ -127,17 +136,26 @@ export function AdminPanel({ initialProducts, initialOrders, email }: {
     setError("");
     setNotice("");
     try {
-      let imageUrl = form.imageUrl;
-      if (photo) {
-        const formData = new FormData();
-        formData.set("file", photo);
-        imageUrl = (await responseError(await fetch("/api/admin/upload", { method: "POST", body: formData }))).url;
+      if (form.imageUrls.length + photos.length === 0) {
+        throw new Error("Elegí al menos una foto para el producto.");
       }
-      if (!imageUrl) throw new Error("Elegí una foto para el producto.");
+
+      if (!(await Promise.all(photos.map(hasExpectedSignature))).every(Boolean)) {
+        throw new Error("El archivo no coincide con el formato de imagen seleccionado.");
+      }
+      const uploadedImageUrls = await Promise.all(photos.map(async (photo) => {
+        const extension = photo.type === "image/jpeg" ? "jpg" : photo.type.split("/")[1];
+        const blob = await upload(`products/${crypto.randomUUID()}.${extension}`, photo, {
+          access: "public",
+          handleUploadUrl: "/api/admin/upload",
+          contentType: photo.type,
+        });
+        return blob.url;
+      }));
 
       const payload = {
         ...form,
-        imageUrl,
+        imageUrls: [...form.imageUrls, ...uploadedImageUrls],
         price: Number(form.price),
         variants: form.variants.map((variant) => ({ size: variant.size, stock: Number(variant.stock) })),
       };
@@ -246,20 +264,31 @@ export function AdminPanel({ initialProducts, initialOrders, email }: {
                   <label>Precio (ARS)<input required type="number" min="1" step="1" value={form.price} onChange={(event) => setForm({ ...form, price: event.target.value })} /></label>
                 </div>
                 <div className="admin-photo-field">
-                  <span className="admin-photo-title">Foto del producto</span>
-                  <div className="admin-photo-control">
-                    <div className="admin-photo-preview">
-                      {photoPreview || form.imageUrl
-                        ? <img src={photoPreview ?? form.imageUrl} alt={form.name ? `Vista previa: ${form.name}` : "Vista previa de la foto"} />
-                        : <span>Sin foto</span>}
-                    </div>
-                    <div className="admin-photo-details">
-                      <input className="sr-only" id="product-photo" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="product-photo-help" onChange={selectPhoto} />
-                      <label className="admin-photo-button button button--outline" htmlFor="product-photo">{photo ? "Cambiar foto" : form.imageUrl ? "Reemplazar foto" : "Elegir foto"}</label>
-                      <span className="field-note">{photo?.name ?? (form.imageUrl ? "La foto actual se conserva si no elegís otra." : "Seleccioná una foto para el producto.")}</span>
-                      <small className="field-note" id="product-photo-help">JPG, PNG o WebP · máximo 5 MB</small>
-                    </div>
+                  <span className="admin-photo-title">Fotos del producto ({form.imageUrls.length + photos.length}/10)</span>
+                  <div className="admin-image-list">
+                    {form.imageUrls.map((imageUrl, index) => (
+                      <div className="admin-image-item" key={imageUrl}>
+                        <img src={imageUrl} alt={`Foto ${index + 1} de ${form.name || "producto"}`} />
+                        <button type="button" aria-label={`Quitar foto ${index + 1}`} onClick={() => setForm((current) => ({
+                          ...current,
+                          imageUrls: current.imageUrls.filter((_, imageIndex) => imageIndex !== index),
+                        }))}>×</button>
+                      </div>
+                    ))}
+                    {photoPreviews.map((previewUrl, index) => (
+                      <div className="admin-image-item" key={`${previewUrl}-${index}`}>
+                        <img src={previewUrl} alt={`Foto nueva ${index + 1} de ${form.name || "producto"}`} />
+                        <button type="button" aria-label={`Quitar foto nueva ${index + 1}`} onClick={() => setPhotos((current) => current.filter((_, photoIndex) => photoIndex !== index))}>×</button>
+                      </div>
+                    ))}
+                    {form.imageUrls.length + photos.length < 10 && (
+                      <div className="admin-photo-details">
+                        <input className="sr-only" id="product-photo" type="file" multiple accept="image/jpeg,image/png,image/webp" aria-describedby="product-photo-help" onChange={selectPhoto} />
+                        <label className="admin-photo-button button button--outline" htmlFor="product-photo">+ Agregar fotos</label>
+                      </div>
+                    )}
                   </div>
+                  <small className="field-note" id="product-photo-help">JPG, PNG o WebP · máximo 5 MB por foto · hasta 10 fotos.</small>
                 </div>
                 <fieldset className="variant-editor">
                   <legend>Talles y stock</legend>

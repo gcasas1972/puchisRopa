@@ -8,6 +8,13 @@
       "when": 1794188353156,
       "tag": "0000_slimy_agent_brand",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796000681369,
+      "tag": "0001_product_images",
+      "breakpoints": true
     }
   ]
 }

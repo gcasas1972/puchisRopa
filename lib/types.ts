@@ -12,6 +12,7 @@ export type CatalogProduct = {
   category: string;
   price: number;
   imageUrl: string;
+  imageUrls: string[];
   isActive: boolean;
   variants: CatalogVariant[];
 };

@@ -25,6 +25,19 @@ export const products = pgTable(
   (table) => [check("products_price_nonnegative", sql`${table.price} >= 0`)],
 );
 
+export const productImages = pgTable(
+  "product_images",
+  {
+    id: text("id").primaryKey(),
+    productId: text("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+    imageUrl: text("image_url").notNull(),
+    position: integer("position").notNull(),
+  },
+  (table) => [unique("product_images_product_position_unique").on(table.productId, table.position)],
+);
+
 export const variants = pgTable(
   "product_variants",
   {
