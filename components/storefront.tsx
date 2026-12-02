@@ -17,6 +17,7 @@ export function Storefront({ products }: { products: CatalogProduct[] }) {
   const [category, setCategory] = useState("Todos");
   const [selectedSizes, setSelectedSizes] = useState<Record<string, string>>({});
   const [selectedPhotos, setSelectedPhotos] = useState<Record<string, number>>({});
+  const [expandedProduct, setExpandedProduct] = useState<{ productId: string; imageIndex: number } | null>(null);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
   const [customer, setCustomer] = useState(emptyCustomer);
@@ -57,6 +58,42 @@ export function Storefront({ products }: { products: CatalogProduct[] }) {
     window.addEventListener("keydown", closeOnEscape);
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, []);
+
+  useEffect(() => {
+    if (!expandedProduct) return;
+    const currentProduct = expandedProduct;
+
+    function handleGalleryKeys(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setExpandedProduct(null);
+        return;
+      }
+
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      const product = products.find((item) => item.id === currentProduct.productId);
+      if (!product) return;
+      const imageUrls = product.imageUrls?.length ? product.imageUrls : [product.imageUrl];
+      if (imageUrls.length < 2) return;
+
+      event.preventDefault();
+      const direction = event.key === "ArrowRight" ? 1 : -1;
+      const imageIndex = (currentProduct.imageIndex + direction + imageUrls.length) % imageUrls.length;
+      setExpandedProduct({ productId: currentProduct.productId, imageIndex });
+      setSelectedPhotos((current) => ({ ...current, [product.id]: imageIndex }));
+    }
+
+    window.addEventListener("keydown", handleGalleryKeys);
+    return () => window.removeEventListener("keydown", handleGalleryKeys);
+  }, [expandedProduct, products]);
+
+  useEffect(() => {
+    if (!expandedProduct) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [expandedProduct]);
 
   const categories = useMemo(() => ["Todos", ...new Set(products.map((product) => product.category))], [products]);
   const visibleProducts = products.filter((product) => {
@@ -207,7 +244,15 @@ export function Storefront({ products }: { products: CatalogProduct[] }) {
                   <article className="product-card" key={product.id}>
                     <div className="product-card__visual">
                       {product.isActive && <span className="product-tag">{sizes.length ? "Hecho con amor" : "Agotado"}</span>}
-                      <img className="product-card__image" src={imageUrls[imageIndex] ?? product.imageUrl} alt={product.name} loading="lazy" />
+                      <button
+                        className="product-card__expand"
+                        type="button"
+                        aria-label={`Ampliar foto ${imageIndex + 1} de ${product.name}`}
+                        onClick={() => setExpandedProduct({ productId: product.id, imageIndex })}
+                      >
+                        <img className="product-card__image" src={imageUrls[imageIndex] ?? product.imageUrl} alt={product.name} loading="lazy" />
+                        <span className="product-card__expand-hint">Ampliar ⤢</span>
+                      </button>
                       {imageUrls.length > 1 && (
                         <div className="product-card__thumbnails" aria-label={`Fotos de ${product.name}`}>
                           {imageUrls.map((imageUrl, index) => (
@@ -298,6 +343,82 @@ export function Storefront({ products }: { products: CatalogProduct[] }) {
         <span className="footer-note">Hecho con ♥ para los más mimados</span>
         <Link className="admin-footer-link" href="/admin">Administración</Link>
       </footer>
+
+      {expandedProduct && (() => {
+        const product = products.find((item) => item.id === expandedProduct.productId);
+        if (!product) return null;
+        const imageUrls = product.imageUrls?.length ? product.imageUrls : [product.imageUrl];
+        const imageIndex = Math.min(expandedProduct.imageIndex, imageUrls.length - 1);
+        const changeImage = (index: number) => {
+          setExpandedProduct({ productId: product.id, imageIndex: index });
+          setSelectedPhotos((current) => ({ ...current, [product.id]: index }));
+        };
+
+        return (
+          <div
+            className="product-lightbox"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Fotos de ${product.name}`}
+            onClick={() => setExpandedProduct(null)}
+          >
+            <div className="product-lightbox__content" onClick={(event) => event.stopPropagation()}>
+              <button
+                className="product-lightbox__close"
+                type="button"
+                aria-label="Volver al tamaño original"
+                autoFocus
+                onClick={() => setExpandedProduct(null)}
+              >
+                ✕ <span>Volver</span>
+              </button>
+              <div className="product-lightbox__image-wrap">
+                {imageUrls.length > 1 && (
+                  <button
+                    className="product-lightbox__arrow product-lightbox__arrow--previous"
+                    type="button"
+                    aria-label="Ver foto anterior"
+                    onClick={() => changeImage((imageIndex - 1 + imageUrls.length) % imageUrls.length)}
+                  >
+                    ‹
+                  </button>
+                )}
+                <img className="product-lightbox__image" src={imageUrls[imageIndex]} alt={`${product.name}, foto ${imageIndex + 1} de ${imageUrls.length}`} />
+                {imageUrls.length > 1 && (
+                  <button
+                    className="product-lightbox__arrow product-lightbox__arrow--next"
+                    type="button"
+                    aria-label="Ver foto siguiente"
+                    onClick={() => changeImage((imageIndex + 1) % imageUrls.length)}
+                  >
+                    ›
+                  </button>
+                )}
+              </div>
+              <div className="product-lightbox__details">
+                <h2>{product.name}</h2>
+                <span>{imageIndex + 1} / {imageUrls.length}</span>
+              </div>
+              {imageUrls.length > 1 && (
+                <div className="product-lightbox__thumbnails" aria-label={`Elegir foto de ${product.name}`}>
+                  {imageUrls.map((imageUrl, index) => (
+                    <button
+                      className={index === imageIndex ? "is-selected" : ""}
+                      type="button"
+                      key={`${imageUrl}-${index}`}
+                      aria-label={`Ver foto ${index + 1} de ${imageUrls.length}`}
+                      aria-pressed={index === imageIndex}
+                      onClick={() => changeImage(index)}
+                    >
+                      <img src={imageUrl} alt="" />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       <div className={`drawer-backdrop${cartOpen ? " is-visible" : ""}`} onClick={() => setCartOpen(false)} aria-hidden="true"></div>
       <aside className={`cart-drawer${cartOpen ? " is-open" : ""}`} aria-label="Tu bolsita" aria-hidden={!cartOpen}>
