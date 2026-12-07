@@ -1,6 +1,6 @@
 import { asc, eq } from "drizzle-orm";
 import { getDatabase } from "@/lib/db";
-import { productImages, products, variants } from "@/lib/db/schema";
+import { productPatternImages, productPatterns, products, variants } from "@/lib/db/schema";
 
 async function loadCatalog(includeInactive: boolean) {
   const db = getDatabase();
@@ -15,25 +15,42 @@ async function loadCatalog(includeInactive: boolean) {
     .select()
     .from(variants)
     .where(includeInactive ? undefined : eq(variants.isActive, true));
+  const patternRows = await db
+    .select()
+    .from(productPatterns)
+    .where(eq(productPatterns.isActive, true))
+    .orderBy(asc(productPatterns.position));
   const imageRows = await db
     .select()
-    .from(productImages)
-    .orderBy(asc(productImages.position));
+    .from(productPatternImages)
+    .orderBy(asc(productPatternImages.position));
 
   return productRows.map((product) => ({
     ...product,
+    patterns: patternRows
+      .filter((pattern) => pattern.productId === product.id)
+      .map((pattern) => ({
+        id: pattern.id,
+        name: pattern.name,
+        isActive: pattern.isActive,
+        imageUrls: imageRows
+          .filter((image) => image.patternId === pattern.id)
+          .map((image) => image.imageUrl),
+      })),
     imageUrls: imageRows
-      .filter((image) => image.productId === product.id)
+      .filter((image) => patternRows.some((pattern) => pattern.id === image.patternId && pattern.productId === product.id))
       .map((image) => image.imageUrl)
-      .filter((imageUrl, index, imageUrls) => imageUrls.indexOf(imageUrl) === index)
-      .concat(
-        imageRows.some((image) => image.productId === product.id)
-          ? []
-          : [product.imageUrl],
-      ),
+      .concat(patternRows.some((pattern) => pattern.productId === product.id) ? [] : [product.imageUrl]),
     variants: variantRows
       .filter((variant) => variant.productId === product.id && (includeInactive || variant.isActive))
-      .map(({ id, size, stock, isActive }) => ({ id, size, stock, isActive })),
+      .map((variant) => ({
+        id: variant.id,
+        patternId: variant.patternId,
+        patternName: patternRows.find((pattern) => pattern.id === variant.patternId)?.name ?? "",
+        size: variant.size,
+        stock: variant.stock,
+        isActive: variant.isActive,
+      })),
   }));
 }
 

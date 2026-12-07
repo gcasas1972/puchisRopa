@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { getAdminCatalog } from "@/lib/catalog";
 import { requireAdmin, validationError } from "@/lib/api";
 import { getDatabase } from "@/lib/db";
-import { productImages, products, variants } from "@/lib/db/schema";
+import { productPatternImages, productPatterns, products, variants } from "@/lib/db/schema";
 import { productInputSchema } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
@@ -38,34 +38,51 @@ export async function POST(request: Request) {
 
   try {
     const input = parsed.data;
-    const imageUrls = input.imageUrls ?? (input.imageUrl ? [input.imageUrl] : []);
     const id = randomUUID();
     const db = getDatabase();
     await db.transaction(async (tx) => {
+      const savedPatterns = input.patterns.map((pattern, position) => ({
+        ...pattern,
+        id: randomUUID(),
+        position,
+      }));
       await tx.insert(products).values({
         id,
         name: input.name,
         description: input.description,
         category: input.category,
         price: input.price,
-        imageUrl: imageUrls[0],
+        imageUrl: input.patterns[0].imageUrls[0],
         isActive: input.isActive,
       });
-      await tx.insert(productImages).values(
-        imageUrls.map((imageUrl, position) => ({
-          id: randomUUID(),
+      await tx.insert(productPatterns).values(
+        savedPatterns.map(({ id: patternId, name, position }) => ({
+          id: patternId,
           productId: id,
-          imageUrl,
+          name,
           position,
         })),
       );
+      await tx.insert(productPatternImages).values(
+        savedPatterns.flatMap((pattern) =>
+          pattern.imageUrls.map((imageUrl, position) => ({
+            id: randomUUID(),
+            patternId: pattern.id,
+            imageUrl,
+            position,
+          })),
+        ),
+      );
       await tx.insert(variants).values(
-        input.variants.map((variant) => ({
-          id: randomUUID(),
-          productId: id,
-          size: variant.size,
-          stock: variant.stock,
-        })),
+        savedPatterns.flatMap((pattern) =>
+          pattern.variants.map((variant) => ({
+            id: randomUUID(),
+            productId: id,
+            patternId: pattern.id,
+            size: variant.size,
+            stock: variant.stock,
+          })),
+        ),
       );
     });
 

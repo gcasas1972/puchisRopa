@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq, gte, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDatabase } from "@/lib/db";
-import { orderItems, orders, products, variants } from "@/lib/db/schema";
+import { orderItems, orders, productPatterns, products, variants } from "@/lib/db/schema";
 import { orderInputSchema } from "@/lib/validation";
 
 class OutOfStockError extends Error {}
@@ -32,6 +32,7 @@ export async function POST(request: Request) {
         orderId: string;
         variantId: string;
         productName: string;
+        patternName: string;
         size: string;
         unitPrice: number;
         quantity: number;
@@ -58,6 +59,12 @@ export async function POST(request: Request) {
           .where(and(eq(products.id, variant.productId), eq(products.isActive, true)))
           .limit(1);
         if (!product) throw new OutOfStockError("Uno de los productos ya no está disponible.");
+        const [pattern] = await tx
+          .select()
+          .from(productPatterns)
+          .where(and(eq(productPatterns.id, variant.patternId), eq(productPatterns.isActive, true)))
+          .limit(1);
+        if (!pattern) throw new OutOfStockError("Uno de los estampados ya no está disponible.");
 
         total += product.price * item.quantity;
         savedItems.push({
@@ -65,6 +72,7 @@ export async function POST(request: Request) {
           orderId,
           variantId: variant.id,
           productName: product.name,
+          patternName: pattern.name,
           size: variant.size,
           unitPrice: product.price,
           quantity: item.quantity,

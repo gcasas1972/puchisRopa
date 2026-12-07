@@ -38,6 +38,32 @@ export const productImages = pgTable(
   (table) => [unique("product_images_product_position_unique").on(table.productId, table.position)],
 );
 
+export const productPatterns = pgTable(
+  "product_patterns",
+  {
+    id: text("id").primaryKey(),
+    productId: text("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    position: integer("position").notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+  },
+);
+
+export const productPatternImages = pgTable(
+  "product_pattern_images",
+  {
+    id: text("id").primaryKey(),
+    patternId: text("pattern_id")
+      .notNull()
+      .references(() => productPatterns.id, { onDelete: "cascade" }),
+    imageUrl: text("image_url").notNull(),
+    position: integer("position").notNull(),
+  },
+  (table) => [unique("product_pattern_images_pattern_position_unique").on(table.patternId, table.position)],
+);
+
 export const variants = pgTable(
   "product_variants",
   {
@@ -45,12 +71,15 @@ export const variants = pgTable(
     productId: text("product_id")
       .notNull()
       .references(() => products.id),
+    patternId: text("pattern_id")
+      .notNull()
+      .references(() => productPatterns.id),
     size: text("size").notNull(),
     stock: integer("stock").notNull().default(0),
     isActive: boolean("is_active").notNull().default(true),
   },
   (table) => [
-    unique("product_variants_product_size_unique").on(table.productId, table.size),
+    unique("product_variants_pattern_size_unique").on(table.patternId, table.size),
     check("product_variants_stock_nonnegative", sql`${table.stock} >= 0`),
   ],
 );
@@ -87,6 +116,7 @@ export const orderItems = pgTable(
       .notNull()
       .references(() => variants.id),
     productName: text("product_name").notNull(),
+    patternName: text("pattern_name").notNull(),
     size: text("size").notNull(),
     unitPrice: integer("unit_price").notNull(),
     quantity: integer("quantity").notNull(),

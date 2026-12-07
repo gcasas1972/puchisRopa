@@ -1,0 +1,1 @@
+ALTER TABLE "product_patterns" DROP CONSTRAINT "product_patterns_product_name_unique";

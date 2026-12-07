@@ -6,14 +6,20 @@ import { ChangeEvent, FormEvent, useEffect, useState } from "react";
 import type { CatalogProduct, OrderView } from "@/lib/types";
 
 type VariantInput = { size: string; stock: string };
+type PatternInput = {
+  id?: string;
+  name: string;
+  imageUrls: string[];
+  photos: File[];
+  variants: VariantInput[];
+};
 type ProductForm = {
   name: string;
   description: string;
   category: string;
   price: string;
-  imageUrls: string[];
+  patterns: PatternInput[];
   isActive: boolean;
-  variants: VariantInput[];
 };
 
 const blankProduct: ProductForm = {
@@ -21,9 +27,8 @@ const blankProduct: ProductForm = {
   description: "",
   category: "",
   price: "",
-  imageUrls: [],
+  patterns: [{ name: "Estampado 1", imageUrls: [], photos: [], variants: [{ size: "", stock: "0" }] }],
   isActive: true,
-  variants: [{ size: "", stock: "0" }],
 };
 
 function formatPrice(price: number) {
@@ -58,9 +63,16 @@ function productToForm(product: CatalogProduct): ProductForm {
     description: product.description,
     category: product.category,
     price: String(product.price),
-    imageUrls: product.imageUrls?.length ? product.imageUrls : [product.imageUrl],
+    patterns: product.patterns.map((pattern) => ({
+      id: pattern.id,
+      name: pattern.name,
+      imageUrls: pattern.imageUrls,
+      photos: [],
+      variants: product.variants
+        .filter((variant) => variant.patternId === pattern.id && (!product.isActive || variant.isActive))
+        .map(({ size, stock }) => ({ size, stock: String(stock) })),
+    })),
     isActive: product.isActive,
-    variants: product.variants.map(({ size, stock }) => ({ size, stock: String(stock) })),
   };
 }
 
@@ -74,43 +86,46 @@ export function AdminPanel({ initialProducts, initialOrders, email }: {
   const [activeTab, setActiveTab] = useState<"products" | "orders">("products");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<ProductForm>(blankProduct);
-  const [photos, setPhotos] = useState<File[]>([]);
-  const [photoPreviews, setPhotoPreviews] = useState<string[]>([]);
+  const [photoPreviews, setPhotoPreviews] = useState<Record<string, string[]>>({});
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
-    const previewUrls = photos.map((photo) => URL.createObjectURL(photo));
-    setPhotoPreviews(previewUrls);
-    return () => previewUrls.forEach((previewUrl) => URL.revokeObjectURL(previewUrl));
-  }, [photos]);
+    const previews = Object.fromEntries(form.patterns.map((pattern) => [
+      pattern.id ?? pattern.name,
+      pattern.photos.map((photo) => URL.createObjectURL(photo)),
+    ]));
+    setPhotoPreviews(previews);
+    return () => Object.values(previews).flat().forEach((previewUrl) => URL.revokeObjectURL(previewUrl));
+  }, [form.patterns]);
 
   function resetForm() {
     setEditingId(null);
     setForm(blankProduct);
-    setPhotos([]);
   }
 
   function editProduct(product: CatalogProduct) {
     setEditingId(product.id);
     setForm(productToForm(product));
-    setPhotos([]);
     setError("");
     setNotice("");
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  function updateVariant(index: number, field: keyof VariantInput, value: string) {
+  function updateVariant(patternIndex: number, variantIndex: number, field: keyof VariantInput, value: string) {
     setForm((current) => ({
       ...current,
-      variants: current.variants.map((variant, variantIndex) =>
-        variantIndex === index ? { ...variant, [field]: value } : variant,
-      ),
+      patterns: current.patterns.map((pattern, index) => index !== patternIndex ? pattern : ({
+        ...pattern,
+        variants: pattern.variants.map((variant, itemIndex) =>
+          itemIndex === variantIndex ? { ...variant, [field]: value } : variant,
+        ),
+      })),
     }));
   }
 
-  function selectPhoto(event: ChangeEvent<HTMLInputElement>) {
+  function selectPhoto(patternIndex: number, event: ChangeEvent<HTMLInputElement>) {
     const selectedFiles = Array.from(event.target.files ?? []);
     event.target.value = "";
     setError("");
@@ -123,11 +138,17 @@ export function AdminPanel({ initialProducts, initialOrders, email }: {
       setError("La imagen debe pesar menos de 5 MB.");
       return;
     }
-    if (form.imageUrls.length + photos.length + selectedFiles.length > 10) {
-      setError("Podés cargar hasta 10 fotos por producto.");
+    const pattern = form.patterns[patternIndex];
+    if (pattern.imageUrls.length + pattern.photos.length + selectedFiles.length > 10) {
+      setError("Podés cargar hasta 10 fotos por estampado.");
       return;
     }
-    setPhotos((current) => [...current, ...selectedFiles]);
+    setForm((current) => ({
+      ...current,
+      patterns: current.patterns.map((item, index) => index === patternIndex
+        ? { ...item, photos: [...item.photos, ...selectedFiles] }
+        : item),
+    }));
   }
 
   async function submitProduct(event: FormEvent<HTMLFormElement>) {
@@ -136,28 +157,36 @@ export function AdminPanel({ initialProducts, initialOrders, email }: {
     setError("");
     setNotice("");
     try {
-      if (form.imageUrls.length + photos.length === 0) {
-        throw new Error("Elegí al menos una foto para el producto.");
+      if (form.patterns.some((pattern) => pattern.imageUrls.length + pattern.photos.length === 0)) {
+        throw new Error("Cada estampado debe tener al menos una foto.");
       }
 
-      if (!(await Promise.all(photos.map(hasExpectedSignature))).every(Boolean)) {
+      const newPhotos = form.patterns.flatMap((pattern) => pattern.photos);
+      if (!(await Promise.all(newPhotos.map(hasExpectedSignature))).every(Boolean)) {
         throw new Error("El archivo no coincide con el formato de imagen seleccionado.");
       }
-      const uploadedImageUrls = await Promise.all(photos.map(async (photo) => {
-        const extension = photo.type === "image/jpeg" ? "jpg" : photo.type.split("/")[1];
-        const blob = await upload(`products/${crypto.randomUUID()}.${extension}`, photo, {
-          access: "public",
-          handleUploadUrl: "/api/admin/upload",
-          contentType: photo.type,
-        });
-        return blob.url;
+      const patterns = await Promise.all(form.patterns.map(async (pattern) => {
+        const uploadedImageUrls = await Promise.all(pattern.photos.map(async (photo) => {
+          const extension = photo.type === "image/jpeg" ? "jpg" : photo.type.split("/")[1];
+          const blob = await upload(`products/${crypto.randomUUID()}.${extension}`, photo, {
+            access: "public",
+            handleUploadUrl: "/api/admin/upload",
+            contentType: photo.type,
+          });
+          return blob.url;
+        }));
+        return {
+          id: pattern.id,
+          name: pattern.name,
+          imageUrls: [...pattern.imageUrls, ...uploadedImageUrls],
+          variants: pattern.variants.map((variant) => ({ size: variant.size, stock: Number(variant.stock) })),
+        };
       }));
 
       const payload = {
         ...form,
-        imageUrls: [...form.imageUrls, ...uploadedImageUrls],
+        patterns,
         price: Number(form.price),
-        variants: form.variants.map((variant) => ({ size: variant.size, stock: Number(variant.stock) })),
       };
       const endpoint = editingId ? `/api/admin/products/${editingId}` : "/api/admin/products";
       const result = await responseError(await fetch(endpoint, {
@@ -190,10 +219,19 @@ export function AdminPanel({ initialProducts, initialOrders, email }: {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            ...productToForm(product),
+            name: product.name,
+            description: product.description,
+            category: product.category,
             price: product.price,
             isActive: true,
-            variants: product.variants.map(({ size, stock }) => ({ size, stock })),
+            patterns: product.patterns.map((pattern) => ({
+              id: pattern.id,
+              name: pattern.name,
+              imageUrls: pattern.imageUrls,
+              variants: product.variants
+                .filter((variant) => variant.patternId === pattern.id)
+                .map(({ size, stock }) => ({ size, stock })),
+            })),
           }),
         }));
       }
@@ -263,44 +301,92 @@ export function AdminPanel({ initialProducts, initialOrders, email }: {
                   <label>Categoría<input required minLength={2} maxLength={60} placeholder="Abrigos, Enteritos…" value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })} /></label>
                   <label>Precio (ARS)<input required type="number" min="1" step="1" value={form.price} onChange={(event) => setForm({ ...form, price: event.target.value })} /></label>
                 </div>
-                <div className="admin-photo-field">
-                  <span className="admin-photo-title">Fotos del producto ({form.imageUrls.length + photos.length}/10)</span>
-                  <div className="admin-image-list">
-                    {form.imageUrls.map((imageUrl, index) => (
-                      <div className="admin-image-item" key={imageUrl}>
-                        <img src={imageUrl} alt={`Foto ${index + 1} de ${form.name || "producto"}`} />
-                        <button type="button" aria-label={`Quitar foto ${index + 1}`} onClick={() => setForm((current) => ({
-                          ...current,
-                          imageUrls: current.imageUrls.filter((_, imageIndex) => imageIndex !== index),
-                        }))}>×</button>
-                      </div>
-                    ))}
-                    {photoPreviews.map((previewUrl, index) => (
-                      <div className="admin-image-item" key={`${previewUrl}-${index}`}>
-                        <img src={previewUrl} alt={`Foto nueva ${index + 1} de ${form.name || "producto"}`} />
-                        <button type="button" aria-label={`Quitar foto nueva ${index + 1}`} onClick={() => setPhotos((current) => current.filter((_, photoIndex) => photoIndex !== index))}>×</button>
-                      </div>
-                    ))}
-                    {form.imageUrls.length + photos.length < 10 && (
-                      <div className="admin-photo-details">
-                        <input className="sr-only" id="product-photo" type="file" multiple accept="image/jpeg,image/png,image/webp" aria-describedby="product-photo-help" onChange={selectPhoto} />
-                        <label className="admin-photo-button button button--outline" htmlFor="product-photo">+ Agregar fotos</label>
-                      </div>
-                    )}
-                  </div>
-                  <small className="field-note" id="product-photo-help">JPG, PNG o WebP · máximo 5 MB por foto · hasta 10 fotos.</small>
+                <div className="admin-pattern-list">
+                  {form.patterns.map((pattern, patternIndex) => {
+                    const patternKey = pattern.id ?? pattern.name;
+                    const previews = photoPreviews[patternKey] ?? [];
+                    const photoCount = pattern.imageUrls.length + pattern.photos.length;
+                    return (
+                      <fieldset className="admin-pattern" key={pattern.id ?? `new-${patternIndex}`}>
+                        <legend>Estampado {patternIndex + 1}</legend>
+                        <div className="admin-pattern-heading">
+                          <label>Nombre del estampado<input required maxLength={60} placeholder="Flores, rayas…" value={pattern.name} onChange={(event) => setForm((current) => ({
+                            ...current,
+                            patterns: current.patterns.map((item, index) => index === patternIndex ? { ...item, name: event.target.value } : item),
+                          }))} /></label>
+                          <button className="variant-remove" type="button" aria-label={`Quitar estampado ${patternIndex + 1}`} disabled={form.patterns.length === 1} onClick={() => setForm((current) => ({
+                            ...current,
+                            patterns: current.patterns.filter((_, index) => index !== patternIndex),
+                          }))}>−</button>
+                        </div>
+                        <div className="admin-photo-field">
+                          <span className="admin-photo-title">Fotos ({photoCount}/10)</span>
+                          <div className="admin-image-list">
+                            {pattern.imageUrls.map((imageUrl, imageIndex) => (
+                              <div className="admin-image-item" key={imageUrl}>
+                                <img src={imageUrl} alt={`Foto ${imageIndex + 1} de ${pattern.name}`} />
+                                <button type="button" aria-label={`Quitar foto ${imageIndex + 1} de ${pattern.name}`} onClick={() => setForm((current) => ({
+                                  ...current,
+                                  patterns: current.patterns.map((item, index) => index === patternIndex
+                                    ? { ...item, imageUrls: item.imageUrls.filter((_, index) => index !== imageIndex) }
+                                    : item),
+                                }))}>×</button>
+                              </div>
+                            ))}
+                            {previews.map((previewUrl, photoIndex) => (
+                              <div className="admin-image-item" key={`${previewUrl}-${photoIndex}`}>
+                                <img src={previewUrl} alt={`Foto nueva ${photoIndex + 1} de ${pattern.name}`} />
+                                <button type="button" aria-label={`Quitar foto nueva ${photoIndex + 1} de ${pattern.name}`} onClick={() => setForm((current) => ({
+                                  ...current,
+                                  patterns: current.patterns.map((item, index) => index === patternIndex
+                                    ? { ...item, photos: item.photos.filter((_, index) => index !== photoIndex) }
+                                    : item),
+                                }))}>×</button>
+                              </div>
+                            ))}
+                            {photoCount < 10 && (
+                              <div className="admin-photo-details">
+                                <input className="sr-only" id={`product-photo-${patternIndex}`} type="file" multiple accept="image/jpeg,image/png,image/webp" aria-describedby={`product-photo-help-${patternIndex}`} onChange={(event) => selectPhoto(patternIndex, event)} />
+                                <label className="admin-photo-button button button--outline" htmlFor={`product-photo-${patternIndex}`}>+ Agregar fotos</label>
+                              </div>
+                            )}
+                          </div>
+                          <small className="field-note" id={`product-photo-help-${patternIndex}`}>JPG, PNG o WebP · máximo 5 MB por foto · hasta 10 por estampado.</small>
+                        </div>
+                        <fieldset className="variant-editor">
+                          <legend>Talles y stock de {pattern.name || "este estampado"}</legend>
+                          {pattern.variants.map((variant, variantIndex) => (
+                            <div className="admin-form-row variant-row" key={variantIndex}>
+                              <label>Talle<input required maxLength={24} placeholder="S, M, L…" value={variant.size} onChange={(event) => updateVariant(patternIndex, variantIndex, "size", event.target.value)} /></label>
+                              <label>Cantidad<input required type="number" min="0" max="100000" step="1" value={variant.stock} onChange={(event) => updateVariant(patternIndex, variantIndex, "stock", event.target.value)} /></label>
+                              <button className="variant-remove" type="button" aria-label={`Quitar talle ${variant.size || variantIndex + 1}`} disabled={pattern.variants.length === 1} onClick={() => setForm((current) => ({
+                                ...current,
+                                patterns: current.patterns.map((item, index) => index === patternIndex
+                                  ? { ...item, variants: item.variants.filter((_, index) => index !== variantIndex) }
+                                  : item),
+                              }))}>−</button>
+                            </div>
+                          ))}
+                          <button className="variant-add" type="button" disabled={pattern.variants.length >= 30} onClick={() => setForm((current) => ({
+                            ...current,
+                            patterns: current.patterns.map((item, index) => index === patternIndex
+                              ? { ...item, variants: [...item.variants, { size: "", stock: "0" }] }
+                              : item),
+                          }))}>+ Agregar talle</button>
+                        </fieldset>
+                      </fieldset>
+                    );
+                  })}
+                  <button className="variant-add" type="button" disabled={form.patterns.length >= 20} onClick={() => setForm((current) => ({
+                    ...current,
+                    patterns: [...current.patterns, {
+                      name: `Estampado ${current.patterns.length + 1}`,
+                      imageUrls: [],
+                      photos: [],
+                      variants: [{ size: "", stock: "0" }],
+                    }],
+                  }))}>+ Agregar estampado</button>
                 </div>
-                <fieldset className="variant-editor">
-                  <legend>Talles y stock</legend>
-                  {form.variants.map((variant, index) => (
-                    <div className="admin-form-row variant-row" key={index}>
-                      <label>Talle<input required maxLength={24} placeholder="S, M, L…" value={variant.size} onChange={(event) => updateVariant(index, "size", event.target.value)} /></label>
-                      <label>Cantidad<input required type="number" min="0" max="100000" step="1" value={variant.stock} onChange={(event) => updateVariant(index, "stock", event.target.value)} /></label>
-                      <button className="variant-remove" type="button" aria-label="Quitar talle" disabled={form.variants.length === 1} onClick={() => setForm({ ...form, variants: form.variants.filter((_, variantIndex) => variantIndex !== index) })}>−</button>
-                    </div>
-                  ))}
-                  <button className="variant-add" type="button" onClick={() => setForm({ ...form, variants: [...form.variants, { size: "", stock: "0" }] })}>+ Agregar talle</button>
-                </fieldset>
                 <label className="checkbox-label"><input type="checkbox" checked={form.isActive} onChange={(event) => setForm({ ...form, isActive: event.target.checked })} /> Mostrar en la tienda</label>
                 <button className="button button--primary admin-save" type="submit" disabled={busy}>{busy ? "Guardando…" : editingId ? "Guardar cambios" : "Crear producto"}</button>
               </form>
@@ -311,7 +397,7 @@ export function AdminPanel({ initialProducts, initialOrders, email }: {
               {products.length ? products.map((product) => (
                 <article className={`admin-product-row${product.isActive ? "" : " is-archived"}`} key={product.id}>
                   <img src={product.imageUrl} alt="" />
-                  <div className="admin-product-row__main"><span className="admin-product-row__category">{product.category}{!product.isActive && " · Archivado"}</span><h3>{product.name}</h3><span>{formatPrice(product.price)} · {product.variants.filter((variant) => variant.isActive).map((variant) => `${variant.size}: ${variant.stock}`).join(" · ") || "Sin talles activos"}</span></div>
+                  <div className="admin-product-row__main"><span className="admin-product-row__category">{product.category}{!product.isActive && " · Archivado"}</span><h3>{product.name}</h3><span>{formatPrice(product.price)} · {product.patterns.length} estampados</span><span>{product.patterns.map((pattern) => `${pattern.name}: ${product.variants.filter((variant) => variant.patternId === pattern.id && variant.isActive).map((variant) => `${variant.size} (${variant.stock})`).join(", ") || "sin talles activos"}`).join(" · ")}</span></div>
                   <div className="admin-row-actions"><button type="button" onClick={() => editProduct(product)}>Editar</button><button type="button" onClick={() => archiveProduct(product)}>{product.isActive ? "Archivar" : "Publicar"}</button></div>
                 </article>
               )) : <div className="admin-empty">Todavía no hay productos. Completá el formulario para crear el primero.</div>}
@@ -324,7 +410,7 @@ export function AdminPanel({ initialProducts, initialOrders, email }: {
                 <header className="admin-order-heading"><div><span className="order-number">{order.orderNumber}</span><span className={`order-status order-status--${order.status}`}>{order.status === "pending" ? "Pendiente" : order.status === "confirmed" ? "Confirmado" : order.status === "shipped" ? "Enviado" : "Cancelado"}</span></div><time>{formatDate(order.createdAt)}</time></header>
                 <div className="admin-order-content">
                   <div className="admin-order-customer"><h3>{order.customerName}</h3><a href={`mailto:${order.customerEmail}`}>{order.customerEmail}</a><a href={`tel:${order.customerPhone}`}>{order.customerPhone}</a><span>{order.customerAddress}</span>{order.notes && <p>Nota: {order.notes}</p>}</div>
-                  <div className="admin-order-lines">{order.items.map((item) => <div key={item.id}><span>{item.quantity} × {item.productName} · talle {item.size}</span><strong>{formatPrice(item.unitPrice * item.quantity)}</strong></div>)}<div className="admin-order-total"><span>Total</span><strong>{formatPrice(order.total)}</strong></div></div>
+                  <div className="admin-order-lines">{order.items.map((item) => <div key={item.id}><span>{item.quantity} × {item.productName} · {item.patternName} · talle {item.size}</span><strong>{formatPrice(item.unitPrice * item.quantity)}</strong></div>)}<div className="admin-order-total"><span>Total</span><strong>{formatPrice(order.total)}</strong></div></div>
                 </div>
                 <footer className="admin-order-actions">
                   {order.status === "pending" && <><button type="button" className="button button--primary" onClick={() => updateOrder(order, "confirmed")}>Confirmar pedido</button><button type="button" className="button button--outline" onClick={() => updateOrder(order, "cancelled")}>Cancelar y devolver stock</button></>}

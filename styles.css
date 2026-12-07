@@ -215,6 +215,11 @@ h1 em, h2 em { color: var(--coral); font-weight: 600; }
 .store-search input { width: 85px; border: 0; outline: 0; background: transparent; color: var(--brown); font-size: 10px; }
 .size-select { display: grid; gap: 5px; margin: 0 0 10px; color: var(--muted); font-size: 9px; font-weight: 600; }
 .size-select select { width: 100%; min-height: 34px; padding: 6px 8px; border: 1px solid #d8c8ae; border-radius: 2px; background: #fffdf6; color: var(--brown); font-size: 10px; }
+.pattern-select { min-width: 0; margin: 0 0 10px; padding: 0; border: 0; }
+.pattern-select legend { margin-bottom: 5px; color: var(--muted); font-size: 9px; font-weight: 600; }
+.pattern-select > div { display: flex; flex-wrap: wrap; gap: 5px; }
+.pattern-select button { min-height: 27px; padding: 4px 8px; border: 1px solid #d8c8ae; border-radius: 2px; background: transparent; color: var(--brown); font-size: 9px; cursor: pointer; }
+.pattern-select button.is-selected { border-color: var(--brown); background: var(--brown); color: var(--cream); }
 .add-button:disabled { cursor: not-allowed; opacity: .5; }
 .stock-empty { min-height: 34px; margin: 0 0 10px; padding-top: 7px; color: #ad3b29; font-size: 10px; }
 .catalog-empty, .admin-empty { padding: 50px 18px; border: 1px dashed var(--line); color: var(--muted); text-align: center; }
@@ -254,6 +259,11 @@ h1 em, h2 em { color: var(--coral); font-weight: 600; }
 .admin-card label { margin-bottom: 14px; font-size: 10px; }
 .admin-card input[type="file"] { padding: 7px; font-size: 10px; }
 .admin-photo-field { display: grid; gap: 7px; margin-bottom: 14px; }
+.admin-pattern-list { display: grid; gap: 14px; margin: 8px 0 18px; }
+.admin-pattern { min-width: 0; margin: 0; padding: 13px; border: 1px solid var(--line); }
+.admin-pattern > legend { padding: 0 5px; color: var(--brown); font: 600 14px var(--serif); }
+.admin-pattern-heading { display: grid; grid-template-columns: minmax(0, 1fr) 32px; align-items: end; gap: 10px; }
+.admin-pattern-heading .variant-remove { margin-bottom: 13px; }
 .admin-photo-title { font-size: 10px; font-weight: 700; }
 .admin-image-list { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .admin-image-item { position: relative; width: 72px; height: 72px; background: #f5eddd; }
@@ -268,11 +278,13 @@ h1 em, h2 em { color: var(--coral); font-weight: 600; }
 .field-note { display: block; margin-top: 3px; color: var(--muted); font-size: 9px; font-weight: 400; }
 .variant-editor { min-width: 0; margin: 7px 0 15px; padding: 12px; border: 1px solid var(--line); }
 .variant-editor legend { padding: 0 5px; font-size: 10px; font-weight: 700; }
+.admin-pattern .variant-editor { margin-bottom: 0; }
 .variant-row { grid-template-columns: 1fr 1fr 28px; align-items: end; gap: 7px; }
 .variant-row label { min-width: 0; }
 .variant-remove { width: 28px; height: 36px; margin-bottom: 14px; border: 1px solid var(--line); background: transparent; cursor: pointer; }
 .variant-remove:disabled { opacity: .4; cursor: not-allowed; }
 .variant-add { border: 0; background: transparent; color: var(--coral); font-size: 10px; font-weight: 700; cursor: pointer; }
+.variant-add:disabled { opacity: .45; cursor: not-allowed; }
 .checkbox-label { display: flex !important; grid-template-columns: auto 1fr; align-items: center; justify-content: start; gap: 8px !important; }
 .checkbox-label input { width: 15px; min-height: 15px; accent-color: var(--coral); }
 .admin-save { width: 100%; }

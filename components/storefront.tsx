@@ -15,9 +15,10 @@ function formatPrice(price: number) {
 export function Storefront({ products }: { products: CatalogProduct[] }) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("Todos");
+  const [selectedPatterns, setSelectedPatterns] = useState<Record<string, string>>({});
   const [selectedSizes, setSelectedSizes] = useState<Record<string, string>>({});
   const [selectedPhotos, setSelectedPhotos] = useState<Record<string, number>>({});
-  const [expandedProduct, setExpandedProduct] = useState<{ productId: string; imageIndex: number } | null>(null);
+  const [expandedProduct, setExpandedProduct] = useState<{ productId: string; patternId: string; imageIndex: number } | null>(null);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
   const [customer, setCustomer] = useState(emptyCustomer);
@@ -72,14 +73,16 @@ export function Storefront({ products }: { products: CatalogProduct[] }) {
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
       const product = products.find((item) => item.id === currentProduct.productId);
       if (!product) return;
-      const imageUrls = product.imageUrls?.length ? product.imageUrls : [product.imageUrl];
+      const pattern = product.patterns.find((item) => item.id === currentProduct.patternId);
+      if (!pattern) return;
+      const imageUrls = pattern.imageUrls;
       if (imageUrls.length < 2) return;
 
       event.preventDefault();
       const direction = event.key === "ArrowRight" ? 1 : -1;
       const imageIndex = (currentProduct.imageIndex + direction + imageUrls.length) % imageUrls.length;
-      setExpandedProduct({ productId: currentProduct.productId, imageIndex });
-      setSelectedPhotos((current) => ({ ...current, [product.id]: imageIndex }));
+      setExpandedProduct({ ...currentProduct, imageIndex });
+      setSelectedPhotos((current) => ({ ...current, [pattern.id]: imageIndex }));
     }
 
     window.addEventListener("keydown", handleGalleryKeys);
@@ -99,7 +102,7 @@ export function Storefront({ products }: { products: CatalogProduct[] }) {
   const visibleProducts = products.filter((product) => {
     const matchesCategory = category === "Todos" || product.category === category;
     const normalizedQuery = query.trim().toLocaleLowerCase("es");
-    const matchesQuery = `${product.name} ${product.description} ${product.category}`
+    const matchesQuery = `${product.name} ${product.description} ${product.category} ${product.patterns.map((pattern) => pattern.name).join(" ")}`
       .toLocaleLowerCase("es")
       .includes(normalizedQuery);
     return matchesCategory && matchesQuery;
@@ -235,26 +238,36 @@ export function Storefront({ products }: { products: CatalogProduct[] }) {
           {visibleProducts.length ? (
             <div className="product-grid">
               {visibleProducts.map((product) => {
-                const sizes = product.variants.filter((variant) => variant.stock > 0);
-                const selected = selectedSizes[product.id] ?? sizes[0]?.id;
+                const patterns = product.patterns.filter((pattern) => pattern.isActive);
+                const firstAvailablePattern = patterns.find((pattern) =>
+                  product.variants.some((variant) => variant.patternId === pattern.id && variant.stock > 0),
+                );
+                const selectedPatternId = selectedPatterns[product.id] ?? firstAvailablePattern?.id ?? patterns[0]?.id;
+                const activePattern = patterns.find((pattern) => pattern.id === selectedPatternId) ?? patterns[0];
+                const sizes = product.variants.filter((variant) => variant.patternId === activePattern?.id && variant.stock > 0);
+                const hasStock = patterns.some((pattern) =>
+                  product.variants.some((variant) => variant.patternId === pattern.id && variant.stock > 0),
+                );
+                const selectedSizeKey = `${product.id}:${activePattern?.id ?? ""}`;
+                const selected = selectedSizes[selectedSizeKey] ?? sizes[0]?.id;
                 const selectedVariant = sizes.find((variant) => variant.id === selected);
-                const imageIndex = selectedPhotos[product.id] ?? 0;
-                const imageUrls = product.imageUrls?.length ? product.imageUrls : [product.imageUrl];
+                const imageIndex = selectedPhotos[activePattern?.id ?? ""] ?? 0;
+                const imageUrls = activePattern?.imageUrls ?? [product.imageUrl];
                 return (
                   <article className="product-card" key={product.id}>
                     <div className="product-card__visual">
-                      {product.isActive && <span className="product-tag">{sizes.length ? "Hecho con amor" : "Agotado"}</span>}
+                      {product.isActive && <span className="product-tag">{hasStock ? "Hecho con amor" : "Agotado"}</span>}
                       <button
                         className="product-card__expand"
                         type="button"
-                        aria-label={`Ampliar foto ${imageIndex + 1} de ${product.name}`}
-                        onClick={() => setExpandedProduct({ productId: product.id, imageIndex })}
+                        aria-label={`Ampliar foto ${imageIndex + 1} de ${product.name}, estampado ${activePattern?.name ?? ""}`}
+                        onClick={() => activePattern && setExpandedProduct({ productId: product.id, patternId: activePattern.id, imageIndex })}
                       >
                         <img className="product-card__image" src={imageUrls[imageIndex] ?? product.imageUrl} alt={product.name} loading="lazy" />
                         <span className="product-card__expand-hint">Ampliar ⤢</span>
                       </button>
                       {imageUrls.length > 1 && (
-                        <div className="product-card__thumbnails" aria-label={`Fotos de ${product.name}`}>
+                        <div className="product-card__thumbnails" aria-label={`Fotos de ${product.name}, estampado ${activePattern?.name}`}>
                           {imageUrls.map((imageUrl, index) => (
                             <button
                               className={index === imageIndex ? "is-selected" : ""}
@@ -262,7 +275,7 @@ export function Storefront({ products }: { products: CatalogProduct[] }) {
                               key={`${imageUrl}-${index}`}
                               aria-label={`Ver foto ${index + 1} de ${imageUrls.length} de ${product.name}`}
                               aria-pressed={index === imageIndex}
-                              onClick={() => setSelectedPhotos((current) => ({ ...current, [product.id]: index }))}
+                              onClick={() => activePattern && setSelectedPhotos((current) => ({ ...current, [activePattern.id]: index }))}
                             >
                               <img src={imageUrl} alt="" loading="lazy" />
                             </button>
@@ -274,13 +287,29 @@ export function Storefront({ products }: { products: CatalogProduct[] }) {
                       <span className="product-card__category">{product.category}</span>
                       <div className="product-card__name-row"><h3 className="product-card__name">{product.name}</h3><span className="product-card__price">{formatPrice(product.price)}</span></div>
                       <p className="product-card__detail">{product.description}</p>
+                      {patterns.length > 1 && (
+                        <fieldset className="pattern-select">
+                          <legend>Estampado</legend>
+                          <div>
+                            {patterns.map((pattern) => (
+                              <button
+                                type="button"
+                                key={pattern.id}
+                                className={pattern.id === activePattern?.id ? "is-selected" : ""}
+                                aria-pressed={pattern.id === activePattern?.id}
+                                onClick={() => setSelectedPatterns((current) => ({ ...current, [product.id]: pattern.id }))}
+                              >{pattern.name}</button>
+                            ))}
+                          </div>
+                        </fieldset>
+                      )}
                       {sizes.length > 0 ? (
                         <label className="size-select">Talle
-                          <select value={selected ?? ""} onChange={(event) => setSelectedSizes((current) => ({ ...current, [product.id]: event.target.value }))}>
+                          <select value={selected ?? ""} onChange={(event) => setSelectedSizes((current) => ({ ...current, [selectedSizeKey]: event.target.value }))}>
                             {sizes.map((variant) => <option key={variant.id} value={variant.id}>{variant.size} · {variant.stock} disponibles</option>)}
                           </select>
                         </label>
-                      ) : <p className="stock-empty">Sin stock por el momento</p>}
+                      ) : <p className="stock-empty">{activePattern ? "Sin stock de este estampado por el momento" : "Estampado no disponible"}</p>}
                       <button className="add-button" type="button" disabled={!selectedVariant} onClick={() => addToCart(product)}>
                         Sumar a mi bolsita <span aria-hidden="true">+</span>
                       </button>
@@ -346,12 +375,13 @@ export function Storefront({ products }: { products: CatalogProduct[] }) {
 
       {expandedProduct && (() => {
         const product = products.find((item) => item.id === expandedProduct.productId);
-        if (!product) return null;
-        const imageUrls = product.imageUrls?.length ? product.imageUrls : [product.imageUrl];
+        const pattern = product?.patterns.find((item) => item.id === expandedProduct.patternId);
+        if (!product || !pattern) return null;
+        const imageUrls = pattern.imageUrls;
         const imageIndex = Math.min(expandedProduct.imageIndex, imageUrls.length - 1);
         const changeImage = (index: number) => {
-          setExpandedProduct({ productId: product.id, imageIndex: index });
-          setSelectedPhotos((current) => ({ ...current, [product.id]: index }));
+          setExpandedProduct({ ...expandedProduct, imageIndex: index });
+          setSelectedPhotos((current) => ({ ...current, [pattern.id]: index }));
         };
 
         return (
@@ -396,7 +426,7 @@ export function Storefront({ products }: { products: CatalogProduct[] }) {
                 )}
               </div>
               <div className="product-lightbox__details">
-                <h2>{product.name}</h2>
+                <h2>{product.name} · {pattern.name}</h2>
                 <span>{imageIndex + 1} / {imageUrls.length}</span>
               </div>
               {imageUrls.length > 1 && (
@@ -430,8 +460,8 @@ export function Storefront({ products }: { products: CatalogProduct[] }) {
             <div className="cart-items">
               {cartDetails.map(({ variantId, quantity, product, variant }) => (
                 <article className="cart-item" key={variantId}>
-                  <div className="cart-item__image"><img src={product.imageUrl} alt="" /></div>
-                  <div><h3 className="cart-item__name">{product.name} · {variant.size}</h3><span className="cart-item__price">{formatPrice(product.price)} c/u</span><div className="quantity-control"><button type="button" onClick={() => changeQuantity(variantId, -1)} aria-label="Quitar una unidad">−</button><span>{quantity}</span><button type="button" onClick={() => changeQuantity(variantId, 1)} disabled={quantity >= variant.stock} aria-label="Agregar una unidad">+</button></div></div>
+                  <div className="cart-item__image"><img src={product.patterns.find((pattern) => pattern.id === variant.patternId)?.imageUrls[0] ?? product.imageUrl} alt="" /></div>
+                  <div><h3 className="cart-item__name">{product.name} · {variant.patternName} · {variant.size}</h3><span className="cart-item__price">{formatPrice(product.price)} c/u</span><div className="quantity-control"><button type="button" onClick={() => changeQuantity(variantId, -1)} aria-label="Quitar una unidad">−</button><span>{quantity}</span><button type="button" onClick={() => changeQuantity(variantId, 1)} disabled={quantity >= variant.stock} aria-label="Agregar una unidad">+</button></div></div>
                   <span className="cart-item__total">{formatPrice(product.price * quantity)}</span>
                 </article>
               ))}

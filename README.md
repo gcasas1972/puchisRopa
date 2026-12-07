@@ -7,7 +7,7 @@ Tienda de ropa para perros creada con Next.js, Neon PostgreSQL y Vercel Blob. El
 1. Usá Node.js 20.19 o superior.
 2. Instalá las dependencias con `npm install`.
 3. Creá una base PostgreSQL en Neon y copiá la URL de conexión al archivo `.env.local` como `DATABASE_URL`.
-4. Configurá `BLOB_READ_WRITE_TOKEN` con el token de un almacenamiento Vercel Blob con acceso público. El catálogo carga las imágenes directamente desde sus URLs.
+4. Configurá `BLOB_READ_WRITE_TOKEN` con el token de un almacenamiento Vercel Blob ccon acceso público. El catálogo carga las imágenes directamente desde sus URLs.
 5. Generá una contraseña de administrador con `npm run hash-password` y guardá el hash que imprime.
 6. Completá `.env.local` con `ADMIN_EMAIL`, `ADMIN_PASSWORD_HASH` y un `SESSION_SECRET` aleatorio de al menos 32 caracteres (por ejemplo, `openssl rand -base64 48`). No subas ese archivo al repositorio.
 7. Ejecutá `npm run db:migrate` y luego `npm run dev`.
@@ -27,9 +27,9 @@ Usá una URL de conexión de Neon con permisos de esquema (no una credencial de 
 
 ## Catálogo y pedidos
 
-- Cada producto tiene nombre, descripción, categoría, precio en pesos argentinos, hasta 10 fotos y variantes de talle con cantidades separadas.
+- Cada producto tiene nombre, descripción, categoría y precio en pesos argentinos; admite varios estampados, hasta 10 fotos por estampado y stock independiente por talle en cada estampado.
 - Las fotos se validan y suben a Vercel Blob; no se guardan en el disco efímero del despliegue.
-- El panel permite agregar y quitar fotos de cada producto; la primera foto se muestra inicialmente en la tienda.
+- El panel permite administrar estampados, sus fotos y el stock de cada combinación de estampado y talle. La tienda muestra una galería por estampado y agrega al pedido la opción elegida.
 - Al enviar el formulario, el pedido queda **pendiente de confirmación**, se calcula con los precios vigentes en la base y se reserva el stock dentro de una transacción.
 - Desde el panel se puede confirmar o cancelar un pedido pendiente; cancelar devuelve las unidades al stock. Un pedido confirmado puede marcarse como enviado o cancelarse.
 - La acción «Archivar» oculta un producto y sus talles sin borrar el historial de pedidos.

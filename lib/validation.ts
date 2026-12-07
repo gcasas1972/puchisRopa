@@ -1,8 +1,16 @@
 import { z } from "zod";
 
-const variantSchema = z.object({
-  size: z.string().trim().min(1).max(24),
-  stock: z.number().int().min(0).max(100_000),
+const patternSchema = z.object({
+  id: z.string().uuid().optional(),
+  name: z.string().trim().min(1).max(60),
+  imageUrls: z.array(z.string().url().max(2_000)).min(1).max(10),
+  variants: z.array(z.object({
+    size: z.string().trim().min(1).max(24),
+    stock: z.number().int().min(0).max(100_000),
+  })).min(1).max(30).refine(
+    (items) => new Set(items.map((item) => item.size.toLocaleLowerCase("es"))).size === items.length,
+    "No puede haber talles repetidos dentro del mismo estampado.",
+  ),
 });
 
 export const productInputSchema = z.object({
@@ -10,14 +18,12 @@ export const productInputSchema = z.object({
   description: z.string().trim().min(5).max(2_000),
   category: z.string().trim().min(2).max(60),
   price: z.number().int().min(1).max(100_000_000),
-  imageUrls: z.array(z.string().url().max(2_000)).min(1).max(10).optional(),
-  imageUrl: z.string().url().max(2_000).optional(),
-  isActive: z.boolean(),
-  variants: z.array(variantSchema).min(1).max(30).refine(
-    (items) => new Set(items.map((item) => item.size.toLocaleLowerCase("es"))).size === items.length,
-    "No puede haber talles repetidos.",
+  patterns: z.array(patternSchema).min(1).max(20).refine(
+    (items) => new Set(items.map((item) => item.name.toLocaleLowerCase("es"))).size === items.length,
+    "No puede haber estampados con el mismo nombre.",
   ),
-}).refine((input) => Boolean(input.imageUrls?.length || input.imageUrl), "Elegí al menos una foto para el producto.");
+  isActive: z.boolean(),
+});
 
 export const orderInputSchema = z.object({
   customer: z.object({

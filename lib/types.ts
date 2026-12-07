@@ -1,7 +1,16 @@
 export type CatalogVariant = {
   id: string;
+  patternId: string;
+  patternName: string;
   size: string;
   stock: number;
+  isActive: boolean;
+};
+
+export type CatalogPattern = {
+  id: string;
+  name: string;
+  imageUrls: string[];
   isActive: boolean;
 };
 
@@ -13,6 +22,7 @@ export type CatalogProduct = {
   price: number;
   imageUrl: string;
   imageUrls: string[];
+  patterns: CatalogPattern[];
   isActive: boolean;
   variants: CatalogVariant[];
 };
@@ -22,6 +32,7 @@ export type OrderItemView = {
   orderId: string;
   variantId: string;
   productName: string;
+  patternName: string;
   size: string;
   unitPrice: number;
   quantity: number;

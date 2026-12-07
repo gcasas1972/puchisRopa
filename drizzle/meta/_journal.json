@@ -15,6 +15,27 @@
       "when": 1796000681369,
       "tag": "0001_product_images",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796614867720,
+      "tag": "0002_yellow_nocturne",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796614941713,
+      "tag": "0003_graceful_hulk",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796615171929,
+      "tag": "0004_tough_nextwave",
+      "breakpoints": true
     }
   ]
 }
