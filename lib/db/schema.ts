@@ -90,10 +90,11 @@ export const orders = pgTable(
     id: text("id").primaryKey(),
     orderNumber: text("order_number").notNull().unique(),
     status: text("status").notNull().default("pending"),
-    customerName: text("customer_name").notNull(),
-    customerEmail: text("customer_email").notNull(),
-    customerPhone: text("customer_phone").notNull(),
-    customerAddress: text("customer_address").notNull(),
+    channel: text("channel").notNull().default("online"),
+    customerName: text("customer_name"),
+    customerEmail: text("customer_email"),
+    customerPhone: text("customer_phone"),
+    customerAddress: text("customer_address"),
     notes: text("notes").notNull().default(""),
     total: integer("total").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -101,6 +102,7 @@ export const orders = pgTable(
   },
   (table) => [
     check("orders_status_valid", sql`${table.status} in ('pending', 'confirmed', 'shipped', 'cancelled')`),
+    check("orders_channel_valid", sql`${table.channel} in ('online', 'pos')`),
     check("orders_total_nonnegative", sql`${table.total} >= 0`),
   ],
 );

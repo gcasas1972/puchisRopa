@@ -42,10 +42,11 @@ export type OrderView = {
   id: string;
   orderNumber: string;
   status: string;
-  customerName: string;
-  customerEmail: string;
-  customerPhone: string;
-  customerAddress: string;
+  channel: "online" | "pos";
+  customerName: string | null;
+  customerEmail: string | null;
+  customerPhone: string | null;
+  customerAddress: string | null;
   notes: string;
   total: number;
   createdAt: string | Date;

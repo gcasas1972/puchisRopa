@@ -45,6 +45,20 @@ export const orderInputSchema = z.object({
     .refine((items) => new Set(items.map((item) => item.variantId)).size === items.length),
 });
 
+export const posOrderInputSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        variantId: z.string().uuid(),
+        quantity: z.number().int().min(1).max(100_000),
+        expectedUnitPrice: z.number().int().min(1).max(100_000_000),
+      }),
+    )
+    .min(1)
+    .max(30)
+    .refine((items) => new Set(items.map((item) => item.variantId)).size === items.length),
+});
+
 export const orderStatusSchema = z.object({
   status: z.enum(["confirmed", "shipped", "cancelled"]),
 });

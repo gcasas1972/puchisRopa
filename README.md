@@ -1,6 +1,6 @@
 # Pachus
 
-Tienda de ropa para perros creada con Next.js, Neon PostgreSQL y Vercel Blob. El catálogo público lee los productos de la base de datos; el panel privado permite administrar productos, imágenes, talles, stock y pedidos.
+Tienda de ropa para perros creada con Next.js, Neon PostgreSQL y Vercel Blob. El catálogo público lee los productos de la base de datos; el panel privado permite administrar productos, imágenes, talles, stock, pedidos y ventas de mostrador.
 
 ## Desarrollo local
 
@@ -31,6 +31,8 @@ Usá una URL de conexión de Neon con permisos de esquema (no una credencial de 
 - Las fotos se validan y suben a Vercel Blob; no se guardan en el disco efímero del despliegue.
 - El panel permite administrar estampados, sus fotos y el stock de cada combinación de estampado y talle. La tienda muestra una galería por estampado y agrega al pedido la opción elegida.
 - Al enviar el formulario, el pedido queda **pendiente de confirmación**, se calcula con los precios vigentes en la base y se reserva el stock dentro de una transacción.
+- El panel incluye un punto de venta para agregar varias combinaciones de producto, estampado y talle. Al finalizar, registra una venta confirmada sin datos de cliente, calcula el total con los precios vigentes y descuenta el stock en una transacción.
 - Desde el panel se puede confirmar o cancelar un pedido pendiente; cancelar devuelve las unidades al stock. Un pedido confirmado puede marcarse como enviado o cancelarse.
+- Las ventas de mostrador se identifican en el historial y pueden anularse para devolver el stock.
 - La acción «Archivar» oculta un producto y sus talles sin borrar el historial de pedidos.
-- Esta primera versión no procesa pagos ni calcula envíos: esos detalles se coordinan al confirmar el pedido.
+- Esta primera versión no procesa ni registra pagos, ni calcula envíos: el punto de venta solo muestra el total a pagar.

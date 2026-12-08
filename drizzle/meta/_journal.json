@@ -36,6 +36,13 @@
       "when": 1796615171929,
       "tag": "0004_tough_nextwave",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796659736714,
+      "tag": "0005_shallow_xavin",
+      "breakpoints": true
     }
   ]
 }

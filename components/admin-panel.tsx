@@ -21,6 +21,8 @@ type ProductForm = {
   patterns: PatternInput[];
   isActive: boolean;
 };
+type PosLine = { variantId: string; quantity: number };
+type PosReceipt = { orderNumber: string; total: number };
 
 const blankProduct: ProductForm = {
   name: "",
@@ -83,13 +85,35 @@ export function AdminPanel({ initialProducts, initialOrders, email }: {
 }) {
   const [products, setProducts] = useState(initialProducts);
   const [orders, setOrders] = useState(initialOrders);
-  const [activeTab, setActiveTab] = useState<"products" | "orders">("products");
+  const [activeTab, setActiveTab] = useState<"products" | "orders" | "pos">("products");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<ProductForm>(blankProduct);
+  const [posProductId, setPosProductId] = useState("");
+  const [posPatternId, setPosPatternId] = useState("");
+  const [posVariantId, setPosVariantId] = useState("");
+  const [posQuantity, setPosQuantity] = useState("1");
+  const [posCart, setPosCart] = useState<PosLine[]>([]);
+  const [posReceipt, setPosReceipt] = useState<PosReceipt | null>(null);
   const [photoPreviews, setPhotoPreviews] = useState<Record<string, string[]>>({});
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const posProducts = products.filter((product) => product.isActive);
+  const selectedPosProduct = posProducts.find((product) => product.id === posProductId);
+  const posPatterns = selectedPosProduct?.patterns.filter((pattern) => pattern.isActive) ?? [];
+  const selectedPosPattern = posPatterns.find((pattern) => pattern.id === posPatternId);
+  const posVariants = selectedPosProduct?.variants.filter(
+    (variant) => variant.patternId === posPatternId && variant.isActive && variant.stock > 0,
+  ) ?? [];
+  const selectedPosVariant = posVariants.find((variant) => variant.id === posVariantId);
+  const posCartDetails = posCart.flatMap((line) => {
+    const product = products.find((item) => item.isActive && item.variants.some((variant) => variant.id === line.variantId));
+    const variant = product?.variants.find((item) => item.id === line.variantId);
+    return product && variant
+      ? [{ ...line, product, variant }]
+      : [];
+  });
+  const posTotal = posCartDetails.reduce((total, line) => total + line.product.price * line.quantity, 0);
 
   useEffect(() => {
     const previews = Object.fromEntries(form.patterns.map((pattern) => [
@@ -245,7 +269,7 @@ export function AdminPanel({ initialProducts, initialOrders, email }: {
 
   async function updateOrder(order: OrderView, status: "confirmed" | "shipped" | "cancelled") {
     const prompt = status === "cancelled"
-      ? "¿Cancelar el pedido y devolver las unidades al stock?"
+      ? `¿${order.channel === "pos" ? "Anular la venta" : "Cancelar el pedido"} y devolver las unidades al stock?`
       : `¿Cambiar el estado del pedido a "${status === "confirmed" ? "confirmado" : "enviado"}"?`;
     if (!window.confirm(prompt)) return;
     setError("");
@@ -261,6 +285,89 @@ export function AdminPanel({ initialProducts, initialOrders, email }: {
       setNotice(`Pedido ${order.orderNumber} actualizado.`);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "No se pudo actualizar el pedido.");
+    }
+  }
+
+  function addPosLine() {
+    if (!selectedPosProduct || !selectedPosVariant) {
+      setError("Seleccioná un producto, estampado y talle con stock.");
+      return;
+    }
+    const quantity = Number(posQuantity);
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      setError("Ingresá una cantidad válida.");
+      return;
+    }
+    const currentQuantity = posCart.find((line) => line.variantId === selectedPosVariant.id)?.quantity ?? 0;
+    if (currentQuantity + quantity > selectedPosVariant.stock) {
+      setError(`Solo hay ${selectedPosVariant.stock} unidades disponibles de ese talle.`);
+      return;
+    }
+
+    setPosCart((current) => {
+      const existing = current.find((line) => line.variantId === selectedPosVariant.id);
+      return existing
+        ? current.map((line) => line.variantId === selectedPosVariant.id
+          ? { ...line, quantity: line.quantity + quantity }
+          : line)
+        : [...current, { variantId: selectedPosVariant.id, quantity }];
+    });
+    setPosReceipt(null);
+    setPosQuantity("1");
+    setError("");
+    setNotice("");
+  }
+
+  function adjustPosQuantity(variantId: string, delta: number) {
+    const detail = posCartDetails.find((line) => line.variantId === variantId);
+    if (!detail) return;
+    setPosCart((current) => current.map((line) => {
+      if (line.variantId !== variantId) return line;
+      return { ...line, quantity: Math.min(detail.variant.stock, Math.max(1, line.quantity + delta)) };
+    }));
+    setPosReceipt(null);
+  }
+
+  function removePosLine(variantId: string) {
+    setPosCart((current) => current.filter((line) => line.variantId !== variantId));
+    setPosReceipt(null);
+  }
+
+  async function finalizePosSale() {
+    if (posCart.length === 0) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await responseError(await fetch("/api/admin/pos-orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          items: posCartDetails.map(({ variantId, quantity, product }) => ({
+            variantId,
+            quantity,
+            expectedUnitPrice: product.price,
+          })),
+        }),
+      })) as PosReceipt;
+      setPosCart([]);
+      setPosReceipt(result);
+      setNotice(`Venta ${result.orderNumber} confirmada.`);
+
+      try {
+        const [refreshedProducts, refreshedOrders] = await Promise.all([
+          fetch("/api/admin/products", { cache: "no-store" }).then(responseError) as Promise<CatalogProduct[]>,
+          fetch("/api/admin/orders", { cache: "no-store" }).then(responseError) as Promise<OrderView[]>,
+        ]);
+        setProducts(refreshedProducts);
+        setOrders(refreshedOrders);
+      } catch {
+        setError(`La venta ${result.orderNumber} se registró, pero no se pudo actualizar la vista. Recargá el panel.`);
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "No se pudo finalizar la venta.");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -281,12 +388,13 @@ export function AdminPanel({ initialProducts, initialOrders, email }: {
 
       <section className="admin-content">
         <div className="admin-title">
-          <div><div className="eyebrow"><span></span> Tu espacio Pachus</div><h1>Panel de administración</h1><p>Administrá productos, talles, stock y pedidos.</p></div>
+          <div><div className="eyebrow"><span></span> Tu espacio Pachus</div><h1>Panel de administración</h1><p>Administrá productos, stock, pedidos y ventas de mostrador.</p></div>
           <Link className="text-link" href="/">Volver a la tienda <span aria-hidden="true">↗</span></Link>
         </div>
         <div className="admin-tabs" role="tablist">
           <button type="button" role="tab" aria-selected={activeTab === "products"} className={activeTab === "products" ? "is-active" : ""} onClick={() => setActiveTab("products")}>Productos <span>{products.filter((product) => product.isActive).length}</span></button>
           <button type="button" role="tab" aria-selected={activeTab === "orders"} className={activeTab === "orders" ? "is-active" : ""} onClick={() => setActiveTab("orders")}>Pedidos <span>{orders.filter((order) => order.status === "pending").length} pendientes</span></button>
+          <button type="button" role="tab" aria-selected={activeTab === "pos"} className={activeTab === "pos" ? "is-active" : ""} onClick={() => setActiveTab("pos")}>Punto de venta</button>
         </div>
         {(error || notice) && <div className={`admin-notice${error ? " is-error" : ""}`} role={error ? "alert" : "status"}>{error || notice}</div>}
 
@@ -403,24 +511,103 @@ export function AdminPanel({ initialProducts, initialOrders, email }: {
               )) : <div className="admin-empty">Todavía no hay productos. Completá el formulario para crear el primero.</div>}
             </section>
           </div>
-        ) : (
+        ) : activeTab === "orders" ? (
           <section className="admin-orders">
             {orders.length ? orders.map((order) => (
               <article className="admin-order-card" key={order.id}>
-                <header className="admin-order-heading"><div><span className="order-number">{order.orderNumber}</span><span className={`order-status order-status--${order.status}`}>{order.status === "pending" ? "Pendiente" : order.status === "confirmed" ? "Confirmado" : order.status === "shipped" ? "Enviado" : "Cancelado"}</span></div><time>{formatDate(order.createdAt)}</time></header>
+                <header className="admin-order-heading"><div><span className="order-number">{order.orderNumber}</span><span className={`order-status order-status--${order.status}`}>{order.status === "pending" ? "Pendiente" : order.status === "confirmed" ? "Confirmado" : order.status === "shipped" ? "Enviado" : "Cancelado"}</span><span className="order-channel">{order.channel === "pos" ? "Mostrador" : "Tienda online"}</span></div><time>{formatDate(order.createdAt)}</time></header>
                 <div className="admin-order-content">
-                  <div className="admin-order-customer"><h3>{order.customerName}</h3><a href={`mailto:${order.customerEmail}`}>{order.customerEmail}</a><a href={`tel:${order.customerPhone}`}>{order.customerPhone}</a><span>{order.customerAddress}</span>{order.notes && <p>Nota: {order.notes}</p>}</div>
+                  <div className="admin-order-customer">
+                    <h3>{order.channel === "pos" ? "Venta de mostrador" : order.customerName}</h3>
+                    {order.customerEmail && <a href={`mailto:${order.customerEmail}`}>{order.customerEmail}</a>}
+                    {order.customerPhone && <a href={`tel:${order.customerPhone}`}>{order.customerPhone}</a>}
+                    {order.customerAddress && <span>{order.customerAddress}</span>}
+                    {order.notes && <p>Nota: {order.notes}</p>}
+                  </div>
                   <div className="admin-order-lines">{order.items.map((item) => <div key={item.id}><span>{item.quantity} × {item.productName} · {item.patternName} · talle {item.size}</span><strong>{formatPrice(item.unitPrice * item.quantity)}</strong></div>)}<div className="admin-order-total"><span>Total</span><strong>{formatPrice(order.total)}</strong></div></div>
                 </div>
                 <footer className="admin-order-actions">
                   {order.status === "pending" && <><button type="button" className="button button--primary" onClick={() => updateOrder(order, "confirmed")}>Confirmar pedido</button><button type="button" className="button button--outline" onClick={() => updateOrder(order, "cancelled")}>Cancelar y devolver stock</button></>}
-                  {order.status === "confirmed" && <><button type="button" className="button button--primary" onClick={() => updateOrder(order, "shipped")}>Marcar enviado</button><button type="button" className="button button--outline" onClick={() => updateOrder(order, "cancelled")}>Cancelar y devolver stock</button></>}
+                  {order.status === "confirmed" && order.channel === "online" && <><button type="button" className="button button--primary" onClick={() => updateOrder(order, "shipped")}>Marcar enviado</button><button type="button" className="button button--outline" onClick={() => updateOrder(order, "cancelled")}>Cancelar y devolver stock</button></>}
+                  {order.status === "confirmed" && order.channel === "pos" && <button type="button" className="button button--outline" onClick={() => updateOrder(order, "cancelled")}>Anular venta y devolver stock</button>}
                   {order.status === "shipped" && <span>Pedido completado</span>}
-                  {order.status === "cancelled" && <span>Pedido cancelado · stock devuelto</span>}
+                  {order.status === "cancelled" && <span>{order.channel === "pos" ? "Venta anulada" : "Pedido cancelado"} · stock devuelto</span>}
                 </footer>
               </article>
-            )) : <div className="admin-empty">Todavía no hay pedidos. Cuando un cliente complete una compra, va a aparecer acá.</div>}
+            )) : <div className="admin-empty">Todavía no hay pedidos ni ventas. Aparecerán acá cuando registres una operación.</div>}
           </section>
+        ) : (
+          <div className="pos-layout">
+            <section className="admin-card">
+              <div className="admin-card-heading"><div><span className="eyebrow"><span></span> Venta presencial</span><h2>Agregar productos</h2></div></div>
+              <label>Producto
+                <select value={posProductId} onChange={(event) => {
+                  setPosProductId(event.target.value);
+                  setPosPatternId("");
+                  setPosVariantId("");
+                  setError("");
+                }}>
+                  <option value="">Seleccioná un producto</option>
+                  {posProducts.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}
+                </select>
+              </label>
+              <label>Estampado
+                <select value={posPatternId} disabled={!selectedPosProduct} onChange={(event) => {
+                  setPosPatternId(event.target.value);
+                  setPosVariantId("");
+                  setError("");
+                }}>
+                  <option value="">Seleccioná un estampado</option>
+                  {posPatterns.map((pattern) => <option key={pattern.id} value={pattern.id}>{pattern.name}</option>)}
+                </select>
+              </label>
+              <label>Talle
+                <select value={posVariantId} disabled={!selectedPosPattern} onChange={(event) => {
+                  setPosVariantId(event.target.value);
+                  setError("");
+                }}>
+                  <option value="">Seleccioná un talle disponible</option>
+                  {posVariants.map((variant) => <option key={variant.id} value={variant.id}>{variant.size} · {variant.stock} disponibles</option>)}
+                </select>
+              </label>
+              {selectedPosProduct && <p className="pos-unit-price">Precio unitario: {formatPrice(selectedPosProduct.price)}</p>}
+              <div className="pos-add-row">
+                <label>Cantidad
+                  <input type="number" min="1" max={selectedPosVariant?.stock ?? 1} step="1" value={posQuantity} onChange={(event) => setPosQuantity(event.target.value)} />
+                </label>
+                <button className="button button--primary" type="button" onClick={addPosLine} disabled={!selectedPosVariant || busy}>Agregar al pedido</button>
+              </div>
+              {selectedPosProduct && !posPatterns.length && <p className="field-note">Este producto no tiene estampados activos.</p>}
+              {selectedPosPattern && !posVariants.length && <p className="field-note">Este estampado no tiene talles con stock.</p>}
+            </section>
+
+            <section className="admin-card pos-ticket">
+              <div className="admin-card-heading"><div><span className="eyebrow"><span></span> Resumen</span><h2>Detalle de la venta</h2></div></div>
+              {posCartDetails.length ? (
+                <div className="pos-cart">
+                  {posCartDetails.map(({ variantId, quantity, product, variant }) => (
+                    <div className="pos-cart-line" key={variantId}>
+                      <div className="pos-cart-line__detail">
+                        <strong>{product.name}</strong>
+                        <span>{variant.patternName} · talle {variant.size}</span>
+                        <span>{formatPrice(product.price)} c/u</span>
+                      </div>
+                      <div className="pos-cart-line__actions">
+                        <button type="button" aria-label={`Quitar una unidad de ${product.name}`} disabled={quantity <= 1} onClick={() => adjustPosQuantity(variantId, -1)}>−</button>
+                        <span>{quantity}</span>
+                        <button type="button" aria-label={`Agregar una unidad de ${product.name}`} disabled={quantity >= variant.stock} onClick={() => adjustPosQuantity(variantId, 1)}>+</button>
+                        <strong>{formatPrice(product.price * quantity)}</strong>
+                        <button type="button" aria-label={`Quitar ${product.name} del pedido`} onClick={() => removePosLine(variantId)}>×</button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : <div className="admin-empty">Agregá un producto, estampado y talle para comenzar.</div>}
+              <div className="pos-total"><span>Total a pagar</span><strong>{formatPrice(posTotal)}</strong></div>
+              <button className="button button--primary pos-checkout" type="button" disabled={!posCartDetails.length || busy} onClick={finalizePosSale}>{busy ? "Finalizando…" : "Finalizar venta"}</button>
+              {posReceipt && <div className="pos-receipt" role="status"><strong>Venta {posReceipt.orderNumber} confirmada</strong><span>Total registrado: {formatPrice(posReceipt.total)}</span></div>}
+            </section>
+          </div>
         )}
       </section>
     </main>
