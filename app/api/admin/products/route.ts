@@ -54,6 +54,7 @@ export async function POST(request: Request) {
         price: input.price,
         imageUrl: input.patterns[0].imageUrls[0],
         isActive: input.isActive,
+        isSaleEnabled: input.isSaleEnabled,
       });
       await tx.insert(productPatterns).values(
         savedPatterns.map(({ id: patternId, name, position }) => ({

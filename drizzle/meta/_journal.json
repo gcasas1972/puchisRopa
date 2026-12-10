@@ -43,6 +43,13 @@
       "when": 1796659736714,
       "tag": "0005_shallow_xavin",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796925915357,
+      "tag": "0006_gifted_thunderbolt_ross",
+      "breakpoints": true
     }
   ]
 }

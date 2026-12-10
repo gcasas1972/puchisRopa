@@ -113,10 +113,12 @@ export function Storefront({ products }: { products: CatalogProduct[] }) {
     const variant = product?.variants.find((item) => item.id === line.variantId);
     return product && variant ? [{ ...line, product, variant }] : [];
   });
+  const hasUnavailableCartProduct = cartDetails.some(({ product }) => !product.isSaleEnabled);
   const cartCount = cartDetails.reduce((total, item) => total + item.quantity, 0);
   const cartTotal = cartDetails.reduce((total, item) => total + item.quantity * item.product.price, 0);
 
   function addToCart(product: CatalogProduct) {
+    if (!product.isSaleEnabled) return;
     const selectedSize = selectedSizes[product.id] ?? product.variants[0]?.id;
     const variant = product.variants.find((item) => item.id === selectedSize);
     if (!variant || variant.stock < 1) return;
@@ -256,7 +258,7 @@ export function Storefront({ products }: { products: CatalogProduct[] }) {
                 return (
                   <article className="product-card" key={product.id}>
                     <div className="product-card__visual">
-                      {product.isActive && <span className="product-tag">{hasStock ? "Hecho con amor" : "Agotado"}</span>}
+                      {product.isActive && <span className="product-tag">{!product.isSaleEnabled ? "Venta pausada" : hasStock ? "Hecho con amor" : "Agotado"}</span>}
                       <button
                         className="product-card__expand"
                         type="button"
@@ -310,8 +312,9 @@ export function Storefront({ products }: { products: CatalogProduct[] }) {
                           </select>
                         </label>
                       ) : <p className="stock-empty">{activePattern ? "Sin stock de este estampado por el momento" : "Estampado no disponible"}</p>}
-                      <button className="add-button" type="button" disabled={!selectedVariant} onClick={() => addToCart(product)}>
-                        Sumar a mi bolsita <span aria-hidden="true">+</span>
+                      {product.isSaleEnabled ? null : <p className="stock-empty">Este producto no está disponible para pedidos online.</p>}
+                      <button className="add-button" type="button" disabled={!product.isSaleEnabled || !selectedVariant} onClick={() => addToCart(product)}>
+                        {product.isSaleEnabled ? <>Sumar a mi bolsita <span aria-hidden="true">+</span></> : "Venta pausada"}
                       </button>
                     </div>
                   </article>
@@ -461,13 +464,14 @@ export function Storefront({ products }: { products: CatalogProduct[] }) {
               {cartDetails.map(({ variantId, quantity, product, variant }) => (
                 <article className="cart-item" key={variantId}>
                   <div className="cart-item__image"><img src={product.patterns.find((pattern) => pattern.id === variant.patternId)?.imageUrls[0] ?? product.imageUrl} alt="" /></div>
-                  <div><h3 className="cart-item__name">{product.name} · {variant.patternName} · {variant.size}</h3><span className="cart-item__price">{formatPrice(product.price)} c/u</span><div className="quantity-control"><button type="button" onClick={() => changeQuantity(variantId, -1)} aria-label="Quitar una unidad">−</button><span>{quantity}</span><button type="button" onClick={() => changeQuantity(variantId, 1)} disabled={quantity >= variant.stock} aria-label="Agregar una unidad">+</button></div></div>
+                  <div><h3 className="cart-item__name">{product.name} · {variant.patternName} · {variant.size}</h3><span className="cart-item__price">{formatPrice(product.price)} c/u</span>{!product.isSaleEnabled && <span className="field-note">Venta online pausada; quitá este producto para continuar.</span>}<div className="quantity-control"><button type="button" onClick={() => changeQuantity(variantId, -1)} aria-label="Quitar una unidad">−</button><span>{quantity}</span><button type="button" onClick={() => changeQuantity(variantId, 1)} disabled={quantity >= variant.stock} aria-label="Agregar una unidad">+</button></div></div>
                   <span className="cart-item__total">{formatPrice(product.price * quantity)}</span>
                 </article>
               ))}
             </div>
             <form className="checkout-form" onSubmit={submitOrder}>
               <div className="cart-subtotal"><span>Total estimado</span><strong>{formatPrice(cartTotal)}</strong></div>
+              {hasUnavailableCartProduct && <p role="alert">Hay un producto cuya venta online está pausada. Quitalo de la bolsita para enviar el pedido.</p>}
               <p>El pago y el envío se coordinan una vez confirmado el pedido. Al enviarlo, las unidades quedan reservadas.</p>
               <label>Tu nombre<input required minLength={2} maxLength={120} value={customer.name} onChange={(event) => setCustomer({ ...customer, name: event.target.value })} /></label>
               <label>Correo electrónico<input required type="email" maxLength={200} value={customer.email} onChange={(event) => setCustomer({ ...customer, email: event.target.value })} /></label>
@@ -475,7 +479,7 @@ export function Storefront({ products }: { products: CatalogProduct[] }) {
               <label>Dirección o zona de entrega<input required minLength={4} maxLength={250} value={customer.address} onChange={(event) => setCustomer({ ...customer, address: event.target.value })} /></label>
               <label>Nota (opcional)<textarea maxLength={1000} value={customer.notes} onChange={(event) => setCustomer({ ...customer, notes: event.target.value })} /></label>
               {message && <p className="form-message" role="alert">{message}</p>}
-              <button className="button button--primary checkout-button" type="submit" disabled={submitting}>{submitting ? "Enviando…" : "Enviar pedido"} <span aria-hidden="true">↗</span></button>
+              <button className="button button--primary checkout-button" type="submit" disabled={submitting || hasUnavailableCartProduct}>{submitting ? "Enviando…" : "Enviar pedido"} <span aria-hidden="true">↗</span></button>
             </form>
           </>
         ) : (

@@ -1,0 +1,1 @@
+ALTER TABLE "products" ADD COLUMN "is_sale_enabled" boolean DEFAULT true NOT NULL;

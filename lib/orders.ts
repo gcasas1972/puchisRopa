@@ -65,6 +65,9 @@ export async function createOrder({ channel, status, customer, items }: CreateOr
         .where(and(eq(products.id, variant.productId), eq(products.isActive, true)))
         .limit(1);
       if (!product) throw new OutOfStockError("Uno de los productos ya no está disponible.");
+      if (channel === "online" && !product.isSaleEnabled) {
+        throw new OutOfStockError("La venta online de uno de los productos está pausada.");
+      }
       if (item.expectedUnitPrice !== undefined && product.price !== item.expectedUnitPrice) {
         throw new PriceChangedError("Cambió el precio de un producto. Actualizá el panel y revisá el total.");
       }

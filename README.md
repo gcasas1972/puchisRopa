@@ -30,6 +30,7 @@ Usá una URL de conexión de Neon con permisos de esquema (no una credencial de 
 - Cada producto tiene nombre, descripción, categoría y precio en pesos argentinos; admite varios estampados, hasta 10 fotos por estampado y stock independiente por talle en cada estampado.
 - Las fotos se validan y suben a Vercel Blob; no se guardan en el disco efímero del despliegue.
 - El panel permite administrar estampados, sus fotos y el stock de cada combinación de estampado y talle. La tienda muestra una galería por estampado y agrega al pedido la opción elegida.
+- Desde administración se puede pausar la venta online de un producto: sigue visible en la tienda como no disponible, pero no se puede pedir. Esta opción no bloquea la venta de mostrador.
 - Al enviar el formulario, el pedido queda **pendiente de confirmación**, se calcula con los precios vigentes en la base y se reserva el stock dentro de una transacción.
 - El panel incluye un punto de venta para agregar varias combinaciones de producto, estampado y talle. Al finalizar, registra una venta confirmada sin datos de cliente, calcula el total con los precios vigentes y descuenta el stock en una transacción.
 - Desde el panel se puede confirmar o cancelar un pedido pendiente; cancelar devuelve las unidades al stock. Un pedido confirmado puede marcarse como enviado o cancelarse.

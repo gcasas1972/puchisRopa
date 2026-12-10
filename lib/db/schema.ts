@@ -19,6 +19,7 @@ export const products = pgTable(
     price: integer("price").notNull(),
     imageUrl: text("image_url").notNull(),
     isActive: boolean("is_active").notNull().default(true),
+    isSaleEnabled: boolean("is_sale_enabled").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

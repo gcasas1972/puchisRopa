@@ -20,6 +20,7 @@ type ProductForm = {
   price: string;
   patterns: PatternInput[];
   isActive: boolean;
+  isSaleEnabled: boolean;
 };
 type PosLine = { variantId: string; quantity: number };
 type PosReceipt = { orderNumber: string; total: number };
@@ -31,6 +32,7 @@ const blankProduct: ProductForm = {
   price: "",
   patterns: [{ name: "Estampado 1", imageUrls: [], photos: [], variants: [{ size: "", stock: "0" }] }],
   isActive: true,
+  isSaleEnabled: true,
 };
 
 function formatPrice(price: number) {
@@ -75,6 +77,7 @@ function productToForm(product: CatalogProduct): ProductForm {
         .map(({ size, stock }) => ({ size, stock: String(stock) })),
     })),
     isActive: product.isActive,
+    isSaleEnabled: product.isSaleEnabled,
   };
 }
 
@@ -248,6 +251,7 @@ export function AdminPanel({ initialProducts, initialOrders, email }: {
             category: product.category,
             price: product.price,
             isActive: true,
+            isSaleEnabled: product.isSaleEnabled,
             patterns: product.patterns.map((pattern) => ({
               id: pattern.id,
               name: pattern.name,
@@ -264,6 +268,29 @@ export function AdminPanel({ initialProducts, initialOrders, email }: {
       setNotice(product.isActive ? "Producto archivado; no aparecerá en la tienda." : "Producto publicado.");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "No se pudo cambiar el estado del producto.");
+    }
+  }
+
+  async function toggleProductSale(product: CatalogProduct) {
+    const isSaleEnabled = !product.isSaleEnabled;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await responseError(await fetch(`/api/admin/products/${product.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isSaleEnabled }),
+      }));
+      const refreshed = await responseError(await fetch("/api/admin/products", { cache: "no-store" })) as CatalogProduct[];
+      setProducts(refreshed);
+      setNotice(isSaleEnabled
+        ? "Venta online habilitada."
+        : "Venta online pausada; el producto sigue visible y disponible en el punto de venta.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "No se pudo cambiar el estado de venta.");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -496,6 +523,8 @@ export function AdminPanel({ initialProducts, initialOrders, email }: {
                   }))}>+ Agregar estampado</button>
                 </div>
                 <label className="checkbox-label"><input type="checkbox" checked={form.isActive} onChange={(event) => setForm({ ...form, isActive: event.target.checked })} /> Mostrar en la tienda</label>
+                <label className="checkbox-label"><input type="checkbox" checked={form.isSaleEnabled} onChange={(event) => setForm({ ...form, isSaleEnabled: event.target.checked })} /> Habilitar venta en tienda online</label>
+                <small className="field-note">Si la deshabilitás, seguirá visible pero no se podrá pedir online. El punto de venta no cambia.</small>
                 <button className="button button--primary admin-save" type="submit" disabled={busy}>{busy ? "Guardando…" : editingId ? "Guardar cambios" : "Crear producto"}</button>
               </form>
             </section>
@@ -505,8 +534,8 @@ export function AdminPanel({ initialProducts, initialOrders, email }: {
               {products.length ? products.map((product) => (
                 <article className={`admin-product-row${product.isActive ? "" : " is-archived"}`} key={product.id}>
                   <img src={product.imageUrl} alt="" />
-                  <div className="admin-product-row__main"><span className="admin-product-row__category">{product.category}{!product.isActive && " · Archivado"}</span><h3>{product.name}</h3><span>{formatPrice(product.price)} · {product.patterns.length} estampados</span><span>{product.patterns.map((pattern) => `${pattern.name}: ${product.variants.filter((variant) => variant.patternId === pattern.id && variant.isActive).map((variant) => `${variant.size} (${variant.stock})`).join(", ") || "sin talles activos"}`).join(" · ")}</span></div>
-                  <div className="admin-row-actions"><button type="button" onClick={() => editProduct(product)}>Editar</button><button type="button" onClick={() => archiveProduct(product)}>{product.isActive ? "Archivar" : "Publicar"}</button></div>
+                  <div className="admin-product-row__main"><span className="admin-product-row__category">{product.category}{!product.isActive && " · Archivado"}{product.isActive && !product.isSaleEnabled && " · Venta pausada"}</span><h3>{product.name}</h3><span>{formatPrice(product.price)} · {product.patterns.length} estampados</span><span>{product.patterns.map((pattern) => `${pattern.name}: ${product.variants.filter((variant) => variant.patternId === pattern.id && variant.isActive).map((variant) => `${variant.size} (${variant.stock})`).join(", ") || "sin talles activos"}`).join(" · ")}</span></div>
+                  <div className="admin-row-actions"><button type="button" onClick={() => editProduct(product)}>Editar</button><button type="button" disabled={busy} onClick={() => toggleProductSale(product)}>{product.isSaleEnabled ? "Pausar venta" : "Habilitar venta"}</button><button type="button" onClick={() => archiveProduct(product)}>{product.isActive ? "Archivar" : "Publicar"}</button></div>
                 </article>
               )) : <div className="admin-empty">Todavía no hay productos. Completá el formulario para crear el primero.</div>}
             </section>

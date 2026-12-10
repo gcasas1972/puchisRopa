@@ -23,6 +23,11 @@ export const productInputSchema = z.object({
     "No puede haber estampados con el mismo nombre.",
   ),
   isActive: z.boolean(),
+  isSaleEnabled: z.boolean(),
+});
+
+export const productSaleInputSchema = z.object({
+  isSaleEnabled: z.boolean(),
 });
 
 export const orderInputSchema = z.object({

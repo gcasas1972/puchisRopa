@@ -5,7 +5,7 @@ import { NextResponse } from "next/server";
 import { requireAdmin, validationError } from "@/lib/api";
 import { getDatabase } from "@/lib/db";
 import { productPatternImages, productPatterns, productImages, products, variants } from "@/lib/db/schema";
-import { productInputSchema } from "@/lib/validation";
+import { productInputSchema, productSaleInputSchema } from "@/lib/validation";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -15,6 +15,37 @@ function isVercelBlobUrl(url: string) {
     return hostname.endsWith(".public.blob.vercel-storage.com") || hostname.endsWith(".blob.vercel-storage.com");
   } catch {
     return false;
+  }
+}
+
+export async function PATCH(request: Request, context: RouteContext) {
+  const unauthorized = await requireAdmin();
+  if (unauthorized) return unauthorized;
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return validationError("La solicitud no tiene un formato válido.");
+  }
+
+  const parsed = productSaleInputSchema.safeParse(body);
+  if (!parsed.success) return validationError(parsed.error.issues[0]?.message ?? "Revisá el estado de venta.");
+
+  try {
+    const { id } = await context.params;
+    const db = getDatabase();
+    const [product] = await db
+      .update(products)
+      .set({ isSaleEnabled: parsed.data.isSaleEnabled, updatedAt: new Date() })
+      .where(eq(products.id, id))
+      .returning({ id: products.id });
+    if (!product) return NextResponse.json({ error: "El producto no existe." }, { status: 404 });
+
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    console.error("No se pudo cambiar el estado de venta del producto.", error);
+    return NextResponse.json({ error: "No se pudo cambiar el estado de venta." }, { status: 500 });
   }
 }
 
@@ -68,6 +99,7 @@ export async function PUT(request: Request, context: RouteContext) {
           price: input.price,
           imageUrl: nextImageUrls[0],
           isActive: input.isActive,
+          isSaleEnabled: input.isSaleEnabled,
           updatedAt: new Date(),
         })
         .where(eq(products.id, id));

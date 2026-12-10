@@ -24,6 +24,7 @@ export type CatalogProduct = {
   imageUrls: string[];
   patterns: CatalogPattern[];
   isActive: boolean;
+  isSaleEnabled: boolean;
   variants: CatalogVariant[];
 };
 
