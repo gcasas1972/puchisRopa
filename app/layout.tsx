@@ -3,8 +3,25 @@ import { Analytics } from "@vercel/analytics/next";
 import "../styles.css";
 
 export const metadata: Metadata = {
-  title: "Pachus — Ropita para los más mimados",
-  description: "Prendas cómodas, tiernas y hechas con amor para tus compañeros de cuatro patas.",
+  title: "Ropa para perros para eventos | Pachus",
+  description:
+    "Encontrá ropa para perros de alta calidad, cómoda y con estilo para fiestas, casamientos y eventos especiales. Conocé la colección Pachus.",
+  applicationName: "Pachus",
+  category: "shopping",
+  openGraph: {
+    type: "website",
+    locale: "es_AR",
+    siteName: "Pachus",
+    title: "Ropa para perros para eventos | Pachus",
+    description:
+      "Ropa para perros de alta calidad, cómoda y con estilo para fiestas, casamientos y eventos especiales.",
+  },
+  twitter: {
+    card: "summary",
+    title: "Ropa para perros para eventos | Pachus",
+    description:
+      "Ropa para perros de alta calidad, cómoda y con estilo para fiestas, casamientos y eventos especiales.",
+  },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
